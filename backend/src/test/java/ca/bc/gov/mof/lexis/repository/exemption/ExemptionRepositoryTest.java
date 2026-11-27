@@ -56,7 +56,17 @@ class ExemptionRepositoryTest {
     assertThat(repository.whereSql()).contains(agentOnly);
     assertThat(repository.whereSql()).doesNotContain("EEA.OWNER_CLIENT_NUMBER LIKE");
     assertThat(repository.countWhereSql).contains(agentOnly);
-    assertThat(repository.bindValues()).containsExactly("00012345");
+    assertThat(repository.countBindValues).containsExactly("00012345");
+    // The page first keeps exemptions with any agent application for the client.
+    assertThat(repository.pageSelectSql())
+        .contains(
+            " AND EE.EXEMPTION_NUMBER IN (SELECT EEA_CLIENT.EXEMPTION_NUMBER "
+                + "FROM EXPORT_EXEMPTION_APPLICATION EEA_CLIENT "
+                + "WHERE EEA_CLIENT.EXEMPTION_NUMBER IS NOT NULL AND CASE WHEN "
+                + "EEA_CLIENT.EXPORT_APPLICANT_TYPE_CODE = 'A' THEN EEA_CLIENT.AGENT_CLIENT_NUMBER "
+                + "END LIKE '%' || ? || '%')")
+        .doesNotContain("INTERSECT");
+    assertThat(repository.bindValues()).containsExactly("00012345", "00012345");
   }
 
   @Test
@@ -281,7 +291,7 @@ class ExemptionRepositoryTest {
 
     repository.search(criteria);
 
-    assertThat(repository.whereSql())
+    assertThat(repository.countWhereSql)
         .contains("EE.EXPORT_EXEMPTION_TYPE_CODE IS NULL")
         .doesNotContain("EE.EXPORT_EXEMPTION_TYPE_CODE = ?")
         .contains("EE.EXPORT_EXEMPTION_STATUS_CODE = ?")
@@ -290,9 +300,22 @@ class ExemptionRepositoryTest {
         .contains("EEA.AGENT_CLIENT_NUMBER IS NULL")
         .contains("EEA_REGION.ORG_UNIT_NO IN (?)")
         .contains("OEO_REGION.ORG_UNIT_NO IN (?)");
-    assertThat(repository.countWhereSql).contains("EE.EXPORT_EXEMPTION_TYPE_CODE IS NULL");
-    assertThat(repository.bindValues()).containsExactly("NULL", "00012345", "00012345", 76L, 76L);
-    assertThat(repository.countBindValues).isEqualTo(repository.bindValues());
+    assertThat(repository.countBindValues)
+        .containsExactly("NULL", "00012345", "00012345", 76L, 76L);
+    assertThat(repository.pageSelectSql())
+        .contains("EE.EXPORT_EXEMPTION_TYPE_CODE IS NULL")
+        .doesNotContain("EE.EXPORT_EXEMPTION_TYPE_CODE = ?")
+        .contains("EE.EXPORT_EXEMPTION_STATUS_CODE = ?")
+        .contains("EEA_CLIENT.AGENT_CLIENT_NUMBER IS NULL")
+        .contains("EEA_REGION.ORG_UNIT_NO IN (?)")
+        .contains("OEO_REGION.ORG_UNIT_NO IN (?)");
+    assertThat(repository.whereSql())
+        .contains("EEA.AGENT_CLIENT_NUMBER LIKE")
+        .contains("EEA.OWNER_CLIENT_NUMBER LIKE")
+        .contains("EEA.AGENT_CLIENT_NUMBER IS NULL");
+    assertThat(repository.bindValues())
+        .containsExactly(
+            "NULL", "00012345", "00012345", 76L, 76L, "00012345", "00012345");
 
     repository.count(criteria);
 
@@ -353,7 +376,7 @@ class ExemptionRepositoryTest {
             0,
             10));
 
-    assertThat(repository.whereSql())
+    assertThat(repository.countWhereSql)
         .contains(
             " AND EE.EXEMPTION_NUMBER IN (SELECT EEA_MATCH.EXEMPTION_NUMBER "
                 + "FROM EXPORT_EXEMPTION_APPLICATION EEA_MATCH "
@@ -365,29 +388,21 @@ class ExemptionRepositoryTest {
         .doesNotContain("EEA_MATCH.EXEMPTION_NUMBER = EE.EXEMPTION_NUMBER")
         .doesNotContain("EEA.APPLICATION_NUMBER")
         .doesNotContain("EEA_MATCH.OWNER_CLIENT_NUMBER")
-        .contains("EE.EXEMPTION_NUMBER")
+        .doesNotContain("EEA_CLIENT")
         .contains("ES_MATCH.ADVERTISING_DATE >= ? AND ES_MATCH.ADVERTISING_DATE <= ?)")
         .doesNotContain("ES.ADVERTISING_DATE")
         .contains("EEA_REGION.ORG_UNIT_NO IN (?)")
         .contains("OEO_REGION.ORG_UNIT_NO IN (?)")
-        .contains("ORDER BY EE.EXEMPTION_NUMBER DESC")
         .doesNotContain(":1");
-    assertThat(repository.whereSql().chars().filter(character -> character == '(').count())
+    assertThat(repository.countWhereSql.chars().filter(character -> character == '(').count())
         .isEqualTo(
-            repository.whereSql().chars().filter(character -> character == ')').count());
-    assertThat(repository.pageSelectSql())
-        .contains("CANONICAL_EXEMPTION_APPLICATION AS")
-        .contains("ROW_NUMBER() OVER")
-        .contains("EEA.CANONICAL_RANK = 1")
-        .contains("PERMIT_VOLUME_BY_EXEMPTION AS")
-        .contains("SELECT\n  EE.EXEMPTION_NUMBER")
-        .doesNotContain("FIND_EXEMPTIONS_BY_CRITERIA");
+            repository.countWhereSql.chars().filter(character -> character == ')').count());
     assertThat(repository.countSelectSql())
         .contains("CANONICAL_EXEMPTION_APPLICATION AS")
         .contains("ROW_NUMBER() OVER")
         .contains("EEA.CANONICAL_RANK = 1")
         .doesNotContain("PERMIT_VOLUME_BY_EXEMPTION");
-    assertThat(repository.bindValues())
+    assertThat(repository.countBindValues)
         .containsExactly(
             "EX-1",
             "B",
@@ -401,6 +416,53 @@ class ExemptionRepositoryTest {
             java.sql.Date.valueOf("2026-02-28"),
             1904L,
             1904L);
+
+    // The page applies the exemption filters and a client prefilter first, then checks the
+    // canonical application.
+    String pageSql = repository.pageSelectSql() + repository.whereSql();
+    assertThat(repository.pageSelectSql())
+        .startsWith("WITH FILTERED_EXEMPTIONS AS")
+        .contains("EEA_MATCH.EXEMPTION_NUMBER IS NOT NULL")
+        .contains(
+            " INTERSECT (SELECT EEA_CLIENT.EXEMPTION_NUMBER "
+                + "FROM EXPORT_EXEMPTION_APPLICATION EEA_CLIENT "
+                + "WHERE EEA_CLIENT.EXEMPTION_NUMBER IS NOT NULL "
+                + "AND EEA_CLIENT.OWNER_CLIENT_NUMBER LIKE '%' || ? || '%' "
+                + "AND (EEA_CLIENT.AGENT_CLIENT_NUMBER LIKE '%' || ? || '%' "
+                + "OR EEA_CLIENT.OWNER_CLIENT_NUMBER LIKE '%' || ? || '%' "
+                + "AND EEA_CLIENT.AGENT_CLIENT_NUMBER IS NULL)) "
+                + "INTERSECT (SELECT EEA_REGION.EXEMPTION_NUMBER")
+        .contains("CANONICAL_EXEMPTION_APPLICATION AS")
+        .contains("ROW_NUMBER() OVER")
+        .contains("EEA.CANONICAL_RANK = 1")
+        .contains("PERMIT_VOLUME_BY_EXEMPTION AS")
+        .contains("SELECT\n  EE.EXEMPTION_NUMBER")
+        .doesNotContain("FIND_EXEMPTIONS_BY_CRITERIA");
+    assertThat(repository.whereSql())
+        .isEqualTo(
+            " WHERE 1=1 AND EEA.OWNER_CLIENT_NUMBER LIKE '%' || ? || '%' "
+                + "AND (EEA.AGENT_CLIENT_NUMBER LIKE '%' || ? || '%' "
+                + "OR EEA.OWNER_CLIENT_NUMBER LIKE '%' || ? || '%' "
+                + "AND EEA.AGENT_CLIENT_NUMBER IS NULL) ORDER BY EE.EXEMPTION_NUMBER DESC");
+    assertThat(pageSql.chars().filter(character -> character == '(').count())
+        .isEqualTo(pageSql.chars().filter(character -> character == ')').count());
+    assertThat(repository.bindValues())
+        .containsExactly(
+            "EX-1",
+            "B",
+            "NEW",
+            "900123",
+            "PKG-1",
+            java.sql.Date.valueOf("2026-02-01"),
+            java.sql.Date.valueOf("2026-02-28"),
+            "00077881",
+            "00055667",
+            "00055667",
+            1904L,
+            1904L,
+            "00077881",
+            "00055667",
+            "00055667");
   }
 
   @Test
@@ -785,7 +847,7 @@ class ExemptionRepositoryTest {
 
     assertThat(enrichedSortRepository.pageSelectSql())
         .contains("INNER JOIN ACCESSIBLE_EXEMPTIONS AE_VOLUME")
-        .doesNotContain("PAGE_EXEMPTIONS AS");
+        .doesNotContain("PAGE_EXEMPTIONS AS", "FILTERED_EXEMPTIONS");
 
     TestExemptionRepository filteredRepository = new TestExemptionRepository();
     filteredRepository.search(scopedSummaryCriteria("exemptionNumber DESC", "M"));
@@ -830,11 +892,89 @@ class ExemptionRepositoryTest {
             0,
             10));
 
+    String applicantOnCanonical =
+        " AND (EEA.AGENT_CLIENT_NUMBER LIKE '%' || ? || '%' "
+            + "OR EEA.OWNER_CLIENT_NUMBER LIKE '%' || ? || '%' "
+            + "AND EEA.AGENT_CLIENT_NUMBER IS NULL)";
+    assertThat(repository.countWhereSql).contains(applicantOnCanonical);
+    assertThat(repository.countBindValues).containsExactly("00055667", "00055667");
+    assertThat(repository.whereSql()).contains(applicantOnCanonical);
+    assertThat(repository.pageSelectSql())
+        .contains(
+            "WHERE EEA_CLIENT.EXEMPTION_NUMBER IS NOT NULL "
+                + "AND (EEA_CLIENT.AGENT_CLIENT_NUMBER LIKE '%' || ? || '%' "
+                + "OR EEA_CLIENT.OWNER_CLIENT_NUMBER LIKE '%' || ? || '%' "
+                + "AND EEA_CLIENT.AGENT_CLIENT_NUMBER IS NULL))");
+    assertThat(repository.bindValues())
+        .containsExactly("00055667", "00055667", "00055667", "00055667");
+  }
+
+  @Test
+  void clientFilterPageShouldFilterExemptionsBeforeBuildingTheCanonicalApplication() {
+    TestExemptionRepository repository =
+        new TestExemptionRepository(List.of(exemptionResult("EX-1")));
+
+    repository.search(
+        new ExemptionSearchCriteria(
+            null, null, null, "M", null, null, "00001", null, null, List.of(1908L, 1909L),
+            0, 10));
+
+    // The count keeps the canonical-application query that is quick on PROD.
+    assertThat(repository.countSelectSql())
+        .contains("CANONICAL_EXEMPTION_APPLICATION AS")
+        .doesNotContain("FILTERED_EXEMPTIONS");
+    assertThat(repository.countBindValues)
+        .containsExactly("M", "00001", 1908L, 1909L, 1908L, 1909L);
+    assertThat(repository.pageSelectSql())
+        .startsWith(
+            "WITH FILTERED_EXEMPTIONS AS (\n"
+                + "  SELECT EE.EXEMPTION_NUMBER\n"
+                + "  FROM EXPORT_EXEMPTION EE\n"
+                + " WHERE 1=1 AND EE.EXPORT_EXEMPTION_TYPE_CODE = ? "
+                + "AND EE.EXEMPTION_NUMBER IN (SELECT EEA_CLIENT.EXEMPTION_NUMBER "
+                + "FROM EXPORT_EXEMPTION_APPLICATION EEA_CLIENT "
+                + "WHERE EEA_CLIENT.EXEMPTION_NUMBER IS NOT NULL "
+                + "AND EEA_CLIENT.OWNER_CLIENT_NUMBER LIKE '%' || ? || '%' "
+                + "INTERSECT (SELECT EEA_REGION.EXEMPTION_NUMBER")
+        .containsIgnoringWhitespaces(
+            "FROM EXPORT_EXEMPTION_APPLICATION CANON_EEA "
+                + "INNER JOIN FILTERED_EXEMPTIONS PE_CANON",
+            "FROM EXPORT_PERMIT_DETAIL EPD INNER JOIN FILTERED_EXEMPTIONS PE_VOLUME",
+            "FROM EXPORT_EXEMPTION_APPLICATION IEEA INNER JOIN FILTERED_EXEMPTIONS PE_IEEA",
+            "FROM OIC_EXEMPTION_ORG_UNIT OEO INNER JOIN FILTERED_EXEMPTIONS PE_OEO",
+            "FROM FILTERED_EXEMPTIONS PE INNER JOIN EXPORT_EXEMPTION EE")
+        .doesNotContain("PAGE_EXEMPTIONS", " EEA.OWNER_CLIENT_NUMBER LIKE");
     assertThat(repository.whereSql())
-        .contains("EEA.AGENT_CLIENT_NUMBER LIKE '%' || ? || '%'")
-        .contains("EEA.OWNER_CLIENT_NUMBER LIKE '%' || ? || '%'")
-        .contains("EEA.AGENT_CLIENT_NUMBER IS NULL");
-    assertThat(repository.bindValues()).containsExactly("00055667", "00055667");
+        .isEqualTo(
+            " WHERE 1=1 AND EEA.OWNER_CLIENT_NUMBER LIKE '%' || ? || '%'"
+                + " ORDER BY EE.EXEMPTION_NUMBER DESC");
+    assertThat(repository.bindValues())
+        .containsExactly("M", "00001", 1908L, 1909L, 1908L, 1909L, "00001");
+  }
+
+  @Test
+  void nonDefaultSortPageShouldFilterExemptionsWithTheCountFilters() {
+    TestExemptionRepository repository =
+        new TestExemptionRepository(List.of(exemptionResult("EX-1")));
+
+    repository.search(
+        new ExemptionSearchCriteria(
+            null, null, null, null, "ACT", null, null, null, null, List.of(1908L, 1909L),
+            false, false, "expiryDate ASC", 0, 10));
+
+    assertThat(repository.countSelectSql()).isEqualTo("SELECT COUNT(*) FROM EXPORT_EXEMPTION EE");
+    assertThat(repository.pageSelectSql())
+        .startsWith(
+            "WITH FILTERED_EXEMPTIONS AS (\n"
+                + "  SELECT EE.EXEMPTION_NUMBER\n"
+                + "  FROM EXPORT_EXEMPTION EE\n"
+                + repository.countWhereSql
+                + "),\n")
+        .contains("INNER JOIN FILTERED_EXEMPTIONS PE_VOLUME")
+        .doesNotContain("EEA_CLIENT", "PAGE_EXEMPTIONS");
+    assertThat(repository.whereSql())
+        .isEqualTo(" WHERE 1=1 ORDER BY EE.EXPIRY_DATE ASC, EE.EXEMPTION_NUMBER DESC");
+    assertThat(repository.bindValues()).isEqualTo(repository.countBindValues);
   }
 
   @Test
