@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -3042,7 +3043,7 @@ class OracleApplicationDetailsRpcServiceTest {
   }
 
   @Test
-  void updatePackageShouldRenamePackageAndMoveScales() {
+  void updatePackageShouldRenamePackageAndMoveScalesWithOneFeeRecalcPerPermit() {
     Instant entryTimestamp = Instant.parse("2026-05-01T12:00:00Z");
     when(repository.findPackageMutationByPackageNumber("PKG-903"))
         .thenReturn(
@@ -3065,7 +3066,17 @@ class OracleApplicationDetailsRpcServiceTest {
             List.of(
                 new ApplicationDetailsRpcRepository.ScaleMutationRow(
                     "55", "TM001", 10L, 12.5d, "PKG-903", "FI", "1", 1000456L,
-                    null, "idir\\old", entryTimestamp)));
+                    null, "idir\\old", entryTimestamp),
+                new ApplicationDetailsRpcRepository.ScaleMutationRow(
+                    "56", "TM001", 10L, 12.5d, "PKG-903", "FI", "1", 1000456L,
+                    7000123L, "idir\\old", entryTimestamp),
+                new ApplicationDetailsRpcRepository.ScaleMutationRow(
+                    "57", "TM001", 10L, 12.5d, "PKG-903", "FI", "1", 1000456L,
+                    7000999L, "idir\\old", entryTimestamp),
+                new ApplicationDetailsRpcRepository.ScaleMutationRow(
+                    "58", "TM001", 10L, 12.5d, "PKG-903", "FI", "1", 1000456L,
+                    7000123L, "idir\\old", entryTimestamp)));
+    when(repository.updateScaleDetailWithoutFeeRecalc(any())).thenReturn(true);
     when(repository.updateScaleDetail(any())).thenReturn(true);
     when(repository.deletePackageById("PKG-903", "idir\\jsmith")).thenReturn(true);
 
@@ -3090,12 +3101,29 @@ class OracleApplicationDetailsRpcServiceTest {
     assertThat(response.valid()).isTrue();
     assertThat(response.packageNumber()).isEqualTo("PKG-904");
 
-    ArgumentCaptor<ApplicationDetailsRpcRepository.ScaleMutationRecord> scaleCaptor =
+    // UPDATE_SCALE recalculates the whole permit, so it runs only for each permit's last row.
+    ArgumentCaptor<ApplicationDetailsRpcRepository.ScaleMutationRecord> withoutRecalc =
         ArgumentCaptor.forClass(ApplicationDetailsRpcRepository.ScaleMutationRecord.class);
-    verify(repository).updateScaleDetail(scaleCaptor.capture());
-    assertThat(scaleCaptor.getValue().packageNumber()).isEqualTo("PKG-904");
-    assertThat(scaleCaptor.getValue().updateUserId()).isEqualTo("idir\\jsmith");
-    verify(repository).deletePackageById("PKG-903", "idir\\jsmith");
+    ArgumentCaptor<ApplicationDetailsRpcRepository.ScaleMutationRecord> withRecalc =
+        ArgumentCaptor.forClass(ApplicationDetailsRpcRepository.ScaleMutationRecord.class);
+    var order = inOrder(repository);
+    order.verify(repository, times(2)).updateScaleDetailWithoutFeeRecalc(withoutRecalc.capture());
+    order.verify(repository, times(2)).updateScaleDetail(withRecalc.capture());
+    order.verify(repository).deletePackageById("PKG-903", "idir\\jsmith");
+    assertThat(withoutRecalc.getAllValues())
+        .extracting(ApplicationDetailsRpcRepository.ScaleMutationRecord::scaleDetailId)
+        .containsExactly("55", "56");
+    assertThat(withRecalc.getAllValues())
+        .extracting(ApplicationDetailsRpcRepository.ScaleMutationRecord::scaleDetailId)
+        .containsExactly("57", "58");
+    assertThat(
+            java.util.stream.Stream.concat(
+                withoutRecalc.getAllValues().stream(), withRecalc.getAllValues().stream()))
+        .allSatisfy(
+            row -> {
+              assertThat(row.packageNumber()).isEqualTo("PKG-904");
+              assertThat(row.updateUserId()).isEqualTo("idir\\jsmith");
+            });
   }
 
   @Test

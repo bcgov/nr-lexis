@@ -6,6 +6,8 @@ import static org.assertj.core.groups.Tuple.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -18,6 +20,7 @@ import ca.bc.gov.mof.lexis.repository.reference.LexisCodeQueries;
 import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.sql.CallableStatement;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -33,6 +36,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.jdbc.core.CallableStatementCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.PreparedStatementSetter;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -414,6 +418,65 @@ class PermitRpcRepositoryTest {
     assertThat(new PermitRpcRepository(jdbcTemplate).updateScaleDetail(record, "idir\\jsmith"))
         .isTrue();
     verify(callableStatement).setString(6, "PKG-903  ");
+  }
+
+  @Test
+  void scaleUpdateWithoutFeeRecalcShouldCopyTheAuditRowThenBindUpdateScaleValues()
+      throws Exception {
+    PreparedStatement preparedStatement = mock(PreparedStatement.class);
+    when(jdbcTemplate.update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, 103L)).thenReturn(1);
+    when(jdbcTemplate.update(
+            eq(ScaleDetailWriteQueries.UPDATE_SCALE_ROW), any(PreparedStatementSetter.class)))
+        .thenAnswer(
+            invocation -> {
+              ((PreparedStatementSetter) invocation.getArgument(1)).setValues(preparedStatement);
+              return 1;
+            });
+    Timestamp entryTimestamp = Timestamp.valueOf("2026-01-01 10:00:00");
+    var record = new PermitRpcRepository.ScaleMutationRecord(
+        "103", "TM3", 7L, 12.5d, "PKG-903  ", "HE", "A", 7000123L,
+        "idir\\entry", entryTimestamp);
+
+    assertThat(
+            new PermitRpcRepository(jdbcTemplate)
+                .updateScaleDetailWithoutFeeRecalc(record, "idir\\jsmith"))
+        .isTrue();
+
+    // UPDATE_SCALE takes the audit ID from the scale sequence, not the scale audit sequence.
+    assertThat(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW)
+        .contains("THE.EXPORT_SCALE_DETAIL_SEQ.NEXTVAL")
+        .doesNotContain("EXPORT_SCALE_AUDIT_SEQ");
+    var order = inOrder(jdbcTemplate);
+    order.verify(jdbcTemplate).update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, 103L);
+    order.verify(jdbcTemplate)
+        .update(eq(ScaleDetailWriteQueries.UPDATE_SCALE_ROW), any(PreparedStatementSetter.class));
+    verify(preparedStatement).setLong(1, 7000123L);
+    verify(preparedStatement).setString(2, "TM3");
+    verify(preparedStatement).setLong(3, 7L);
+    verify(preparedStatement).setDouble(4, 12.5d);
+    verify(preparedStatement).setString(5, "PKG-903  ");
+    verify(preparedStatement).setString(6, "HE");
+    verify(preparedStatement).setString(7, "A");
+    verify(preparedStatement).setString(8, "idir\\entry");
+    verify(preparedStatement).setTimestamp(9, entryTimestamp);
+    verify(preparedStatement).setString(10, "idir\\jsmith");
+    verify(preparedStatement).setTimestamp(eq(11), any(Timestamp.class));
+    verify(preparedStatement).setLong(12, 103L);
+  }
+
+  @Test
+  void scaleUpdateWithoutFeeRecalcShouldFailForAMissingRow() {
+    when(jdbcTemplate.update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, 103L)).thenReturn(0);
+    var record = new PermitRpcRepository.ScaleMutationRecord(
+        "103", "TM3", 7L, 12.5d, "PKG-903", "HE", "A", 7000123L,
+        "idir\\entry", Timestamp.valueOf("2026-01-01 10:00:00"));
+
+    assertThat(
+            new PermitRpcRepository(jdbcTemplate)
+                .updateScaleDetailWithoutFeeRecalc(record, "idir\\jsmith"))
+        .isFalse();
+    verify(jdbcTemplate, never())
+        .update(eq(ScaleDetailWriteQueries.UPDATE_SCALE_ROW), any(PreparedStatementSetter.class));
   }
 
   @Test

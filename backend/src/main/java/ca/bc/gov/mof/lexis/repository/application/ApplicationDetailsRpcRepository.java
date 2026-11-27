@@ -3,6 +3,7 @@ package ca.bc.gov.mof.lexis.repository.application;
 import static ca.bc.gov.mof.lexis.util.ValueUtils.positiveOrNull;
 
 import ca.bc.gov.mof.lexis.repository.oracle.OracleRepositorySupport;
+import ca.bc.gov.mof.lexis.repository.permit.ScaleDetailWriteQueries;
 import ca.bc.gov.mof.lexis.repository.reference.LexisCodeQueries;
 import ca.bc.gov.mof.lexis.util.LegacyExcolSort;
 import java.io.IOException;
@@ -12,6 +13,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.sql.CallableStatement;
 import java.sql.Date;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -512,6 +514,27 @@ public class ApplicationDetailsRpcRepository extends OracleRepositorySupport {
     }
     executeProcedureRequired(UPDATE_SCALE, cs -> bindScaleUpdate(cs, record));
     return true;
+  }
+
+  /**
+   * UPDATE_SCALE without its full-permit fee recalc. The save must end with {@link
+   * #updateScaleDetail} on the permit's last row. False when the row is gone.
+   */
+  public boolean updateScaleDetailWithoutFeeRecalc(ScaleMutationRecord record) {
+    Long scaleDetailId = record == null ? null : parsePositiveLong(record.scaleDetailId());
+    if (scaleDetailId == null) {
+      return false;
+    }
+    if (jdbcTemplate.update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, scaleDetailId) != 1) {
+      return false;
+    }
+    return jdbcTemplate.update(
+            ScaleDetailWriteQueries.UPDATE_SCALE_ROW,
+            ps -> {
+              bindScaleUpdateValues(ps, 1, record);
+              ps.setLong(ScaleDetailWriteQueries.UPDATE_SCALE_ROW_ID_INDEX, scaleDetailId);
+            })
+        == 1;
   }
 
   public boolean deleteScaleById(String scaleDetailId, String userId) {
@@ -1322,19 +1345,25 @@ public class ApplicationDetailsRpcRepository extends OracleRepositorySupport {
 
   private void bindScaleUpdate(CallableStatement cs, ScaleMutationRecord record)
       throws SQLException {
-    int index = 1;
-    setLongOrNull(cs, index++, parsePositiveLong(record.scaleDetailId()));
-    setLongOrNull(cs, index++, positiveOrNull(record.exportPermitDetailNumber()));
-    setStringOrNull(cs, index++, record.timberMark());
-    setLongOrNull(cs, index++, record.piecesCount());
-    setDoubleOrNull(cs, index++, record.speciesGradeVolume());
-    setPackageNumberOrNull(cs, index++, record.packageNumber());
-    setStringOrNull(cs, index++, record.speciesCode());
-    setStringOrNull(cs, index++, record.gradeCode());
-    cs.setString(index++, auditUserOrDefault(record.entryUserId()));
-    setTimestampOrNull(cs, index++, record.entryTimestamp());
-    cs.setString(index++, auditUserOrDefault(record.updateUserId()));
-    cs.setTimestamp(index, Timestamp.from(Instant.now()));
+    setLongOrNull(cs, 1, parsePositiveLong(record.scaleDetailId()));
+    bindScaleUpdateValues(cs, 2, record);
+  }
+
+  /** UPDATE_SCALE's values after the scale ID, from the permit number to the update timestamp. */
+  private void bindScaleUpdateValues(PreparedStatement ps, int firstIndex, ScaleMutationRecord record)
+      throws SQLException {
+    int index = firstIndex;
+    setLongOrNull(ps, index++, positiveOrNull(record.exportPermitDetailNumber()));
+    setStringOrNull(ps, index++, record.timberMark());
+    setLongOrNull(ps, index++, record.piecesCount());
+    setDoubleOrNull(ps, index++, record.speciesGradeVolume());
+    setPackageNumberOrNull(ps, index++, record.packageNumber());
+    setStringOrNull(ps, index++, record.speciesCode());
+    setStringOrNull(ps, index++, record.gradeCode());
+    ps.setString(index++, auditUserOrDefault(record.entryUserId()));
+    setTimestampOrNull(ps, index++, record.entryTimestamp());
+    ps.setString(index++, auditUserOrDefault(record.updateUserId()));
+    ps.setTimestamp(index, Timestamp.from(Instant.now()));
   }
 
   private boolean insertApplicationEndUses(Long applicationNumber, List<EndUseMutationRecord> endUses) {
@@ -1813,7 +1842,7 @@ public class ApplicationDetailsRpcRepository extends OracleRepositorySupport {
         getString(rs, "EXPORT_PRODUCT_TYPE_CODE"));
   }
 
-  private void setStringOrNull(CallableStatement cs, int index, String value) throws SQLException {
+  private void setStringOrNull(PreparedStatement cs, int index, String value) throws SQLException {
     String normalized = trim(value);
     if (normalized == null) {
       cs.setNull(index, Types.VARCHAR);
@@ -1822,7 +1851,7 @@ public class ApplicationDetailsRpcRepository extends OracleRepositorySupport {
     }
   }
 
-  private void setPackageNumberOrNull(CallableStatement cs, int index, String value)
+  private void setPackageNumberOrNull(PreparedStatement cs, int index, String value)
       throws SQLException {
     String persistedPackageNumber = preservePackageNumber(value);
     if (persistedPackageNumber == null) {
@@ -1853,7 +1882,7 @@ public class ApplicationDetailsRpcRepository extends OracleRepositorySupport {
     return value == null ? 0.0d : value;
   }
 
-  private void setLongOrNull(CallableStatement cs, int index, Long value) throws SQLException {
+  private void setLongOrNull(PreparedStatement cs, int index, Long value) throws SQLException {
     if (value == null) {
       cs.setNull(index, Types.NUMERIC);
     } else {
@@ -1861,7 +1890,7 @@ public class ApplicationDetailsRpcRepository extends OracleRepositorySupport {
     }
   }
 
-  private void setDoubleOrNull(CallableStatement cs, int index, Double value) throws SQLException {
+  private void setDoubleOrNull(PreparedStatement cs, int index, Double value) throws SQLException {
     if (value == null) {
       cs.setNull(index, Types.DOUBLE);
     } else {
@@ -1877,7 +1906,7 @@ public class ApplicationDetailsRpcRepository extends OracleRepositorySupport {
     }
   }
 
-  private void setTimestampOrNull(CallableStatement cs, int index, Instant value) throws SQLException {
+  private void setTimestampOrNull(PreparedStatement cs, int index, Instant value) throws SQLException {
     if (value == null) {
       cs.setNull(index, Types.TIMESTAMP);
     } else {

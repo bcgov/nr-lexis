@@ -1419,23 +1419,26 @@ public class OraclePermitDetailsRpcService implements PermitDetailsRpcService {
         markRollbackOnly();
         return failureMutationResponse(List.of(balanceError.get()), null);
       }
-      int attachedScaleCount = 0;
-      for (ScaleMutationRow scale : unassignedScales) {
-        if (!updateScalePermitAssignment(scale, permit.permitNumber(), normalizedUserId)) {
+      for (int index = 0; index < unassignedScales.size(); index++) {
+        if (!attachScaleToPermit(
+            unassignedScales.get(index),
+            permit.permitNumber(),
+            normalizedUserId,
+            index == unassignedScales.size() - 1)) {
           markRollbackOnly();
           return failureMutationResponse(
               List.of("Unable to attach exemption scales to the new permit."), permit.permitNumber());
         }
-        attachedScaleCount++;
       }
-      if (attachedScaleCount > 0
+      if (!unassignedScales.isEmpty()
           && !synchronizePermitClientsWithFirstApplication(
               permit.permitNumber(), normalizedUserId)) {
         markRollbackOnly();
         return failureMutationResponse(
             List.of("Unable to update the permit owner and agent."), permit.permitNumber());
       }
-      if (attachedScaleCount > 0 && !updatePermitTotals(permit.permitNumber(), normalizedUserId)) {
+      if (!unassignedScales.isEmpty()
+          && !updatePermitTotals(permit.permitNumber(), normalizedUserId)) {
         markRollbackOnly();
         return failureMutationResponse(
             List.of("Unable to recalculate the new permit totals."), permit.permitNumber());
@@ -2496,7 +2499,6 @@ public class OraclePermitDetailsRpcService implements PermitDetailsRpcService {
         }
 
         Long currentPermitNumber = scale.exportPermitDetailNumber();
-        Long targetPermitNumber;
         if (attach) {
           if (currentPermitNumber != null && !permitNumber.equals(currentPermitNumber)) {
             return failurePersistenceResponse(
@@ -2523,17 +2525,19 @@ public class OraclePermitDetailsRpcService implements PermitDetailsRpcService {
           if (currentPermitNumber == null) {
             addedVolume = addedVolume.add(scaleVolume(scale));
           }
-          targetPermitNumber = permitNumber;
         } else {
           if (currentPermitNumber == null || !permitNumber.equals(currentPermitNumber)) {
             return failurePersistenceResponse(
                 List.of("Scale detail is not assigned to this permit."), permitNumber);
           }
           addedVolume = addedVolume.subtract(scaleVolume(scale));
-          targetPermitNumber = null;
         }
 
-        if (!updateScalePermitAssignment(scale, targetPermitNumber, userId)) {
+        boolean updated =
+            attach
+                ? attachScaleToPermit(scale, permitNumber, userId, scaleId.equals(included.getLast()))
+                : updateScalePermitAssignment(scale, null, userId);
+        if (!updated) {
           return failurePersistenceResponse(List.of("Unable to update scale detail."), permitNumber);
         }
       }
@@ -2821,9 +2825,11 @@ public class OraclePermitDetailsRpcService implements PermitDetailsRpcService {
    */
   private Optional<PermitPersistenceRpcResponseDto> attachApplicationScales(
       Long permitNumber, List<ApplicationScalePlan> plans, String userId) {
+    int scalesLeftToAttach = planScaleCount(plans);
     for (ApplicationScalePlan plan : plans) {
       for (ScaleMutationRow scale : plan.scales()) {
-        if (!updateScalePermitAssignment(scale, permitNumber, userId)) {
+        scalesLeftToAttach--;
+        if (!attachScaleToPermit(scale, permitNumber, userId, scalesLeftToAttach == 0)) {
           markRollbackOnly();
           return Optional.of(
               failurePersistenceResponse(
@@ -4447,22 +4453,38 @@ public class OraclePermitDetailsRpcService implements PermitDetailsRpcService {
 
   private boolean updateScalePermitAssignment(
       ScaleMutationRow scale, Long permitNumber, String userId) {
-    if (scale == null) {
-      return false;
+    return scale != null
+        && repository.updateScaleDetail(scalePermitAssignment(scale, permitNumber), userId);
+  }
+
+  /**
+   * Only the save's last attached row goes through UPDATE_SCALE and its full-permit fee recalc;
+   * the earlier rows get the same audit row and update without it. The recalc rereads every row on
+   * the permit, so one run on the complete set leaves the fees that a run per row left.
+   */
+  private boolean attachScaleToPermit(
+      ScaleMutationRow scale, Long permitNumber, String userId, boolean lastScaleOfSave) {
+    if (lastScaleOfSave) {
+      return updateScalePermitAssignment(scale, permitNumber, userId);
     }
-    return repository.updateScaleDetail(
-        new ScaleMutationRecord(
-            scale.scaleDetailId(),
-            scale.timberMark(),
-            scale.piecesCount(),
-            scale.speciesGradeVolume(),
-            scale.packageNumber(),
-            scale.exportSpeciesCode(),
-            scale.exportGradeCode(),
-            permitNumber,
-            scale.entryUserId(),
-            scale.entryTimestamp()),
-        userId);
+    return scale != null
+        && repository.updateScaleDetailWithoutFeeRecalc(
+            scalePermitAssignment(scale, permitNumber), userId);
+  }
+
+  private static ScaleMutationRecord scalePermitAssignment(
+      ScaleMutationRow scale, Long permitNumber) {
+    return new ScaleMutationRecord(
+        scale.scaleDetailId(),
+        scale.timberMark(),
+        scale.piecesCount(),
+        scale.speciesGradeVolume(),
+        scale.packageNumber(),
+        scale.exportSpeciesCode(),
+        scale.exportGradeCode(),
+        permitNumber,
+        scale.entryUserId(),
+        scale.entryTimestamp());
   }
 
   private boolean isBlanketOicPermit(PermitMutationRow permit) {
