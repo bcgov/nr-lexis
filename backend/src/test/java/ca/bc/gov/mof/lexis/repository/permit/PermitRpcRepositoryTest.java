@@ -424,7 +424,7 @@ class PermitRpcRepositoryTest {
   void scaleUpdateWithoutFeeRecalcShouldCopyTheAuditRowThenBindUpdateScaleValues()
       throws Exception {
     PreparedStatement preparedStatement = mock(PreparedStatement.class);
-    when(jdbcTemplate.update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, 103L)).thenReturn(1);
+    when(jdbcTemplate.update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, "103")).thenReturn(1);
     when(jdbcTemplate.update(
             eq(ScaleDetailWriteQueries.UPDATE_SCALE_ROW), any(PreparedStatementSetter.class)))
         .thenAnswer(
@@ -447,7 +447,7 @@ class PermitRpcRepositoryTest {
         .contains("THE.EXPORT_SCALE_DETAIL_SEQ.NEXTVAL")
         .doesNotContain("EXPORT_SCALE_AUDIT_SEQ");
     var order = inOrder(jdbcTemplate);
-    order.verify(jdbcTemplate).update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, 103L);
+    order.verify(jdbcTemplate).update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, "103");
     order.verify(jdbcTemplate)
         .update(eq(ScaleDetailWriteQueries.UPDATE_SCALE_ROW), any(PreparedStatementSetter.class));
     verify(preparedStatement).setLong(1, 7000123L);
@@ -461,12 +461,12 @@ class PermitRpcRepositoryTest {
     verify(preparedStatement).setTimestamp(9, entryTimestamp);
     verify(preparedStatement).setString(10, "idir\\jsmith");
     verify(preparedStatement).setTimestamp(eq(11), any(Timestamp.class));
-    verify(preparedStatement).setLong(12, 103L);
+    verify(preparedStatement).setString(12, "103");
   }
 
   @Test
   void scaleUpdateWithoutFeeRecalcShouldFailForAMissingRow() {
-    when(jdbcTemplate.update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, 103L)).thenReturn(0);
+    when(jdbcTemplate.update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, "103")).thenReturn(0);
     var record = new PermitRpcRepository.ScaleMutationRecord(
         "103", "TM3", 7L, 12.5d, "PKG-903", "HE", "A", 7000123L,
         "idir\\entry", Timestamp.valueOf("2026-01-01 10:00:00"));

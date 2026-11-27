@@ -7,6 +7,8 @@ package ca.bc.gov.mof.lexis.repository.permit;
  */
 public final class ScaleDetailWriteQueries {
 
+  // EXPORT_SCALE_DETAIL_ID is VARCHAR2: bind it as text, as UPDATE_SCALE does, to keep ESD_PK.
+
   /** The row before its update. UPDATE_SCALE takes the audit ID from EXPORT_SCALE_DETAIL_SEQ. */
   public static final String INSERT_SCALE_AUDIT_ROW =
       """

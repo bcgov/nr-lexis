@@ -525,14 +525,15 @@ public class ApplicationDetailsRpcRepository extends OracleRepositorySupport {
     if (scaleDetailId == null) {
       return false;
     }
-    if (jdbcTemplate.update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, scaleDetailId) != 1) {
+    String scaleDetailIdKey = scaleDetailId.toString();
+    if (jdbcTemplate.update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, scaleDetailIdKey) != 1) {
       return false;
     }
     return jdbcTemplate.update(
             ScaleDetailWriteQueries.UPDATE_SCALE_ROW,
             ps -> {
               bindScaleUpdateValues(ps, 1, record);
-              ps.setLong(ScaleDetailWriteQueries.UPDATE_SCALE_ROW_ID_INDEX, scaleDetailId);
+              ps.setString(ScaleDetailWriteQueries.UPDATE_SCALE_ROW_ID_INDEX, scaleDetailIdKey);
             })
         == 1;
   }

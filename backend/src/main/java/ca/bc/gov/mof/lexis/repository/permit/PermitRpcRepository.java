@@ -624,15 +624,15 @@ public class PermitRpcRepository extends OracleRepositorySupport {
     }
 
     Timestamp now = new Timestamp(System.currentTimeMillis());
-    if (jdbcTemplate.update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, normalizedScaleDetailId)
-        != 1) {
+    String scaleDetailIdKey = normalizedScaleDetailId.toString();
+    if (jdbcTemplate.update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, scaleDetailIdKey) != 1) {
       return false;
     }
     return jdbcTemplate.update(
             ScaleDetailWriteQueries.UPDATE_SCALE_ROW,
             ps -> {
               bindScaleUpdateValues(ps, 1, record, normalizedUpdateUserId, now);
-              ps.setLong(ScaleDetailWriteQueries.UPDATE_SCALE_ROW_ID_INDEX, normalizedScaleDetailId);
+              ps.setString(ScaleDetailWriteQueries.UPDATE_SCALE_ROW_ID_INDEX, scaleDetailIdKey);
             })
         == 1;
   }
