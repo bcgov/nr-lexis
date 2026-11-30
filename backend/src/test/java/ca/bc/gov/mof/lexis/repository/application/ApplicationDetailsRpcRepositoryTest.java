@@ -11,7 +11,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -19,10 +18,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ca.bc.gov.mof.lexis.repository.application.ApplicationDetailsRpcRepository.CodeRow;
-import ca.bc.gov.mof.lexis.repository.permit.ScaleDetailWriteQueries;
 import java.io.ByteArrayOutputStream;
 import java.sql.CallableStatement;
-import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -46,7 +43,6 @@ import org.springframework.dao.DataRetrievalFailureException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.CallableStatementCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.PreparedStatementSetter;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.RowMapper;
 
@@ -759,73 +755,6 @@ class ApplicationDetailsRpcRepositoryTest {
     assertThat(repository.updateRemark(44L, 1000456L, tooLong, "idir\\jsmith", Instant.EPOCH))
         .isFalse();
     assertThat(repository.storedRemark).isNull();
-  }
-
-  @Test
-  @SuppressWarnings("unchecked")
-  void scaleUpdateWithoutFeeRecalcShouldBindTheValuesUpdateScaleBinds() throws Exception {
-    JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
-    CallableStatement callableStatement = mock(CallableStatement.class);
-    PreparedStatement preparedStatement = mock(PreparedStatement.class);
-    when(jdbcTemplate.execute(any(String.class), any(CallableStatementCallback.class)))
-        .thenAnswer(
-            invocation ->
-                ((CallableStatementCallback<?>) invocation.getArgument(1))
-                    .doInCallableStatement(callableStatement));
-    when(jdbcTemplate.update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, "55")).thenReturn(1);
-    when(jdbcTemplate.update(
-            eq(ScaleDetailWriteQueries.UPDATE_SCALE_ROW), any(PreparedStatementSetter.class)))
-        .thenAnswer(
-            invocation -> {
-              ((PreparedStatementSetter) invocation.getArgument(1)).setValues(preparedStatement);
-              return 1;
-            });
-    Instant entryTimestamp = Instant.parse("2026-05-01T12:00:00Z");
-    var record =
-        new ApplicationDetailsRpcRepository.ScaleMutationRecord(
-            "55", " TM001 ", 10L, 12.5d, "PKG-904  ", "FI", "1", 1000456L, 7000123L, 0.0d,
-            "idir\\old", entryTimestamp, "idir\\jsmith");
-    ApplicationDetailsRpcRepository repository = new ApplicationDetailsRpcRepository(jdbcTemplate);
-
-    assertThat(repository.updateScaleDetail(record)).isTrue();
-    assertThat(repository.updateScaleDetailWithoutFeeRecalc(record)).isTrue();
-
-    // UPDATE_SCALE binds the ID first; the direct update binds it last.
-    verify(callableStatement).setLong(1, 55L);
-    verify(preparedStatement).setString(12, "55");
-    for (PreparedStatement statement : List.of(callableStatement, preparedStatement)) {
-      int offset = statement == callableStatement ? 1 : 0;
-      verify(statement).setLong(1 + offset, 7000123L);
-      verify(statement).setString(2 + offset, "TM001");
-      verify(statement).setLong(3 + offset, 10L);
-      verify(statement).setDouble(4 + offset, 12.5d);
-      verify(statement).setString(5 + offset, "PKG-904  ");
-      verify(statement).setString(6 + offset, "FI");
-      verify(statement).setString(7 + offset, "1");
-      verify(statement).setString(8 + offset, "idir\\old");
-      verify(statement).setTimestamp(9 + offset, Timestamp.from(entryTimestamp));
-      verify(statement).setString(10 + offset, "idir\\jsmith");
-      verify(statement).setTimestamp(eq(11 + offset), any(Timestamp.class));
-    }
-    var order = inOrder(jdbcTemplate);
-    order.verify(jdbcTemplate).update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, "55");
-    order.verify(jdbcTemplate)
-        .update(eq(ScaleDetailWriteQueries.UPDATE_SCALE_ROW), any(PreparedStatementSetter.class));
-  }
-
-  @Test
-  void scaleUpdateWithoutFeeRecalcShouldFailForAMissingRow() {
-    JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
-    when(jdbcTemplate.update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, "55")).thenReturn(0);
-    var record =
-        new ApplicationDetailsRpcRepository.ScaleMutationRecord(
-            "55", "TM001", 10L, 12.5d, "PKG-904", "FI", "1", 1000456L, 7000123L, 0.0d,
-            "idir\\old", Instant.EPOCH, "idir\\jsmith");
-
-    assertThat(new ApplicationDetailsRpcRepository(jdbcTemplate).updateScaleDetailWithoutFeeRecalc(record))
-        .isFalse();
-    verify(jdbcTemplate, never())
-        .update(eq(ScaleDetailWriteQueries.UPDATE_SCALE_ROW), any(PreparedStatementSetter.class));
   }
 
   @Test

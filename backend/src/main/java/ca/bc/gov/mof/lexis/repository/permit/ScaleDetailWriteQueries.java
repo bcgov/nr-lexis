@@ -2,8 +2,8 @@ package ca.bc.gov.mof.lexis.repository.permit;
 
 /**
  * LEXIS.UPDATE_SCALE's audit row and update without its full-permit fee recalc
- * (SET_FIL_CALULATED_VALUES). A save that sets several rows' permit writes all but each permit's
- * last row this way and that row through UPDATE_SCALE, so the permit is recalculated once.
+ * (SET_FIL_CALULATED_VALUES). An attach of several rows writes all but its last row this way and
+ * that row through UPDATE_SCALE, so the permit is recalculated once.
  */
 public final class ScaleDetailWriteQueries {
 
@@ -77,6 +77,18 @@ public final class ScaleDetailWriteQueries {
       """;
 
   public static final int UPDATE_SCALE_ROW_ID_INDEX = 12;
+
+  /** The recalc refreshes one row per timber mark, species, grade and package on the permit. */
+  public static final String SCALE_FEE_KEYS_ON_PERMIT =
+      """
+      SELECT ESD.EXPORT_SCALE_DETAIL_ID,
+             ESD.TIMBER_MARK,
+             ESD.EXPORT_SPECIES_CODE,
+             ESD.EXPORT_GRADE_CODE,
+             ESD.PACKAGE_NUMBER
+      FROM THE.EXPORT_SCALE_DETAIL ESD
+      WHERE ESD.EXPORT_PERMIT_DETAIL_NUMBER = ?
+      """;
 
   private ScaleDetailWriteQueries() {}
 }

@@ -649,6 +649,19 @@ public class PermitRpcRepository extends OracleRepositorySupport {
         == 1;
   }
 
+  public List<ScaleFeeKeyRow> findScaleFeeKeysByPermitNumber(Long permitNumber) {
+    return queryDirectRequired(
+        ScaleDetailWriteQueries.SCALE_FEE_KEYS_ON_PERMIT,
+        rs ->
+            new ScaleFeeKeyRow(
+                getRawString(rs, "EXPORT_SCALE_DETAIL_ID"),
+                getRawString(rs, "TIMBER_MARK"),
+                getRawString(rs, "EXPORT_SPECIES_CODE"),
+                getRawString(rs, "EXPORT_GRADE_CODE"),
+                getRawString(rs, "PACKAGE_NUMBER")),
+        permitNumber);
+  }
+
   /** UPDATE_SCALE's values after the scale ID, from the permit number to the update timestamp. */
   private void bindScaleUpdateValues(
       PreparedStatement ps,
@@ -2249,6 +2262,13 @@ public class PermitRpcRepository extends OracleRepositorySupport {
       String ewb,
       String fil,
       String mf) {}
+
+  public record ScaleFeeKeyRow(
+      String scaleDetailId,
+      String timberMark,
+      String exportSpeciesCode,
+      String exportGradeCode,
+      String packageNumber) {}
 
   public record ScaleMutationRow(
       String scaleDetailId,

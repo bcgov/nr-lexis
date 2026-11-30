@@ -3043,7 +3043,7 @@ class OracleApplicationDetailsRpcServiceTest {
   }
 
   @Test
-  void updatePackageShouldRenamePackageAndMoveScalesWithOneFeeRecalcPerPermit() {
+  void updatePackageShouldRenamePackageAndMoveScales() {
     Instant entryTimestamp = Instant.parse("2026-05-01T12:00:00Z");
     when(repository.findPackageMutationByPackageNumber("PKG-903"))
         .thenReturn(
@@ -3072,11 +3072,7 @@ class OracleApplicationDetailsRpcServiceTest {
                     7000123L, "idir\\old", entryTimestamp),
                 new ApplicationDetailsRpcRepository.ScaleMutationRow(
                     "57", "TM001", 10L, 12.5d, "PKG-903", "FI", "1", 1000456L,
-                    7000999L, "idir\\old", entryTimestamp),
-                new ApplicationDetailsRpcRepository.ScaleMutationRow(
-                    "58", "TM001", 10L, 12.5d, "PKG-903", "FI", "1", 1000456L,
                     7000123L, "idir\\old", entryTimestamp)));
-    when(repository.updateScaleDetailWithoutFeeRecalc(any())).thenReturn(true);
     when(repository.updateScaleDetail(any())).thenReturn(true);
     when(repository.deletePackageById("PKG-903", "idir\\jsmith")).thenReturn(true);
 
@@ -3101,24 +3097,17 @@ class OracleApplicationDetailsRpcServiceTest {
     assertThat(response.valid()).isTrue();
     assertThat(response.packageNumber()).isEqualTo("PKG-904");
 
-    // UPDATE_SCALE recalculates the whole permit, so it runs only for each permit's last row.
-    ArgumentCaptor<ApplicationDetailsRpcRepository.ScaleMutationRecord> withoutRecalc =
-        ArgumentCaptor.forClass(ApplicationDetailsRpcRepository.ScaleMutationRecord.class);
-    ArgumentCaptor<ApplicationDetailsRpcRepository.ScaleMutationRecord> withRecalc =
+    // Every row keeps its own UPDATE_SCALE, so each recalc and the old package's audited fee match
+    // legacy before DELETE_PACKAGE.
+    ArgumentCaptor<ApplicationDetailsRpcRepository.ScaleMutationRecord> scaleCaptor =
         ArgumentCaptor.forClass(ApplicationDetailsRpcRepository.ScaleMutationRecord.class);
     var order = inOrder(repository);
-    order.verify(repository, times(2)).updateScaleDetailWithoutFeeRecalc(withoutRecalc.capture());
-    order.verify(repository, times(2)).updateScaleDetail(withRecalc.capture());
+    order.verify(repository, times(3)).updateScaleDetail(scaleCaptor.capture());
     order.verify(repository).deletePackageById("PKG-903", "idir\\jsmith");
-    assertThat(withoutRecalc.getAllValues())
+    assertThat(scaleCaptor.getAllValues())
         .extracting(ApplicationDetailsRpcRepository.ScaleMutationRecord::scaleDetailId)
-        .containsExactly("55", "56");
-    assertThat(withRecalc.getAllValues())
-        .extracting(ApplicationDetailsRpcRepository.ScaleMutationRecord::scaleDetailId)
-        .containsExactly("57", "58");
-    assertThat(
-            java.util.stream.Stream.concat(
-                withoutRecalc.getAllValues().stream(), withRecalc.getAllValues().stream()))
+        .containsExactly("55", "56", "57");
+    assertThat(scaleCaptor.getAllValues())
         .allSatisfy(
             row -> {
               assertThat(row.packageNumber()).isEqualTo("PKG-904");
