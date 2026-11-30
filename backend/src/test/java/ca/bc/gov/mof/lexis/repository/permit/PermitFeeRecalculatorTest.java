@@ -36,13 +36,17 @@ class PermitFeeRecalculatorTest {
 
   @Test
   void generatedSqlShouldBindOnlyThePermitNumber() {
-    assertThat(PermitFeeRecalculator.PERMIT_BIND_COUNT).isEqualTo(7);
+    assertThat(PermitFeeRecalculator.PERMIT_BIND_COUNT).isEqualTo(8);
     assertThat(PermitFeeRecalculator.RECALCULATION_SQL)
         .doesNotContain(";")
         .doesNotContainPattern("(?i)\\bLIKE\\b")
         .contains("WHERE epd.export_permit_detail_number = ?")
         .contains("THE.LEXIS_POLICY.GET_TWO_ELEVEN_FEE")
-        .contains("THE.LEXIS_POLICY.GET_2004_FEE");
+        .contains("THE.LEXIS_POLICY.GET_2004_FEE")
+        // The procedure's own fee-in-lieu % query, and its fee call on fixed-rate lines.
+        .contains("ORDER BY filp.effective_date DESC) WHERE ROWNUM = 1")
+        .contains("line_policy_fees AS (\n  SELECT /*+ materialize */")
+        .contains("'LINE_LIMIT'");
   }
 
   @Test
@@ -66,9 +70,11 @@ class PermitFeeRecalculatorTest {
                 "PERMIT", "7000123", null, null, null, null, new BigDecimal("98.12"), null,
                 "idir\\jsmith", PERMIT_STAMP, null)));
     PreparedStatement line = mock(PreparedStatement.class);
+    PreparedStatement overrideRate = mock(PreparedStatement.class);
     PreparedStatement pkg = mock(PreparedStatement.class);
     PreparedStatement permit = mock(PreparedStatement.class);
     stubBatch(PermitFeeRecalculator.UPDATE_SCALE_FEES, line);
+    stubBatch(PermitFeeRecalculator.UPDATE_SCALE_OVERRIDE_RATE, overrideRate);
     stubBatch(PermitFeeRecalculator.UPDATE_PACKAGE_FEE, pkg);
     when(jdbcTemplate.update(
             eq(PermitFeeRecalculator.UPDATE_PERMIT_TOTAL_FEE), any(PreparedStatementSetter.class)))
@@ -88,14 +94,21 @@ class PermitFeeRecalculatorTest {
     verify(line).setBigDecimal(3, new BigDecimal("15"));
     verify(line).setBigDecimal(4, new BigDecimal("5"));
     verify(line).setBigDecimal(5, new BigDecimal("98.12"));
-    verify(line).setString(9, "55");
+    verify(line).setString(8, "55");
     verify(line).setBigDecimal(1, new BigDecimal("1"));
     verify(line).setNull(2, Types.NUMERIC);
     verify(line).setNull(5, Types.NUMERIC);
-    verify(line).setBigDecimal(6, new BigDecimal("2.50"));
-    verify(line).setString(9, "56");
-    verify(line, times(2)).setString(7, "idir\\jsmith");
-    verify(line, times(2)).setTimestamp(8, PERMIT_STAMP);
+    verify(line).setString(8, "56");
+    verify(line, times(2)).setString(6, "idir\\jsmith");
+    verify(line, times(2)).setTimestamp(7, PERMIT_STAMP);
+    // Only the fixed-rate line, and only where the stored rate differs (the WHERE clause).
+    verify(overrideRate).setBigDecimal(1, new BigDecimal("2.50"));
+    verify(overrideRate).setString(2, "56");
+    verify(overrideRate).setBigDecimal(3, new BigDecimal("2.50"));
+    verify(overrideRate, never()).setString(2, "55");
+    assertThat(PermitFeeRecalculator.UPDATE_SCALE_FEES).doesNotContain("EXEMPTION_OVERRIDE_RATE");
+    assertThat(PermitFeeRecalculator.UPDATE_SCALE_OVERRIDE_RATE)
+        .contains("AND EXEMPTION_OVERRIDE_RATE <> ?");
     verify(pkg).setBigDecimal(1, new BigDecimal("98.12"));
     verify(pkg).setString(2, "idir\\jsmith");
     verify(pkg).setTimestamp(3, PERMIT_STAMP);

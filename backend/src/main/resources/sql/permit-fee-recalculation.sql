@@ -862,7 +862,7 @@ filc11 AS (
         esd.export_species_code, '^(FI|CE|CY)$'
       ) THEN '15' WHEN REGEXP_LIKE(
         esd.export_species_code, '^(HE|BA|SP|WH|LO|YE|UU|WB)$'
-      ) THEN TO_CHAR((SELECT MAX(filp.fee_in_lieu_percent) KEEP (DENSE_RANK LAST ORDER BY filp.effective_date) FROM THE.FEE_IN_LIEU_PERCENT filp, THE.EXPORT_PERMIT_DETAIL fepd WHERE fepd.export_permit_detail_number = esd.export_permit_detail_number AND NVL(fepd.export_permit_issue_date, SYSDATE) > filp.effective_date)) WHEN REGEXP_LIKE(
+      ) THEN TO_CHAR((SELECT fee_in_lieu_percent FROM (SELECT filp.fee_in_lieu_percent FROM THE.FEE_IN_LIEU_PERCENT filp WHERE NVL((SELECT fepd.export_permit_issue_date FROM THE.EXPORT_PERMIT_DETAIL fepd WHERE fepd.export_permit_detail_number = ?), SYSDATE) > filp.effective_date ORDER BY filp.effective_date DESC) WHERE ROWNUM = 1)) WHEN REGEXP_LIKE(
         esd.export_species_code, '^(AL|AR|AS|BI|CO|MA)$'
       ) THEN 'N/A' ELSE 'ERR' END
     ) AS pctg
@@ -1770,20 +1770,30 @@ error_permits AS (
   UNION
   -- The proc's first SELECT INTO finds no fee-in-lieu % row and raises before its loop.
   SELECT permit_number FROM permit_facts WHERE fil_admin_rows = 0
+  UNION
+  -- The proc's NUMBER(5) loop counter overflows on the 99,999th line.
+  SELECT TO_NUMBER(permit) FROM line_flags GROUP BY permit HAVING COUNT(*) >= 99999
 ),
-line_fees AS (
-  SELECT
+-- The proc calls the policy fee function for every line before a fixed rate replaces it, so an
+-- overflow there (ORA-06502) still fails the save. Materialized so the call is never skipped.
+line_policy_fees AS (
+  SELECT /*+ materialize */
     f.*,
     CASE
-      WHEN f.fixed_rate = 'Y' THEN ROUND(f.exemption_rate * f.volume, 2)
       WHEN f.two_eleven_region = 'Y' AND f.exemption_type = 'M' AND f.fee_date >= DATE '2024-06-27'
         THEN THE.LEXIS_POLICY.GET_TWO_ELEVEN_FEE(f.fee_date, f.product_type, f.volume, f.org_unit_no,
                f.species, f.grade, f.application_growth_type, f.fil, f.multiplication_factor)
       ELSE THE.LEXIS_POLICY.GET_2004_FEE(f.fee_date, f.product_type, f.volume, f.org_unit_no,
                f.species, f.grade, f.application_growth_type)
-    END AS line_fee
+    END AS policy_fee
   FROM line_flags f
   WHERE TO_NUMBER(f.permit) NOT IN (SELECT permit_number FROM error_permits)
+),
+line_fees AS (
+  SELECT
+    p.*,
+    CASE WHEN p.fixed_rate = 'Y' THEN ROUND(p.exemption_rate * p.volume, 2) ELSE p.policy_fee END AS line_fee
+  FROM line_policy_fees p
 ),
 expected_all AS (
   SELECT
@@ -1840,7 +1850,9 @@ expected_all AS (
   WHERE pf.permit_number NOT IN (SELECT permit_number FROM error_permits)
 )
 
-SELECT e.kind, e.item_key, e.amv, e.ewb, e.fil, e.mf, e.fee, e.override_rate,
+SELECT e.kind, e.item_key, e.amv, e.ewb, e.fil, e.mf, e.fee,
+       CASE WHEN e.kind = 'LINE' AND pf.exemption_type = 'B' AND pf.exemption_rate_rows > 0
+            THEN pf.exemption_rate END AS override_rate,
        pf.update_userid, pf.update_timestamp, CAST(NULL AS VARCHAR2(30)) AS error_detail
 FROM expected_all e
 JOIN permit_facts pf ON pf.permit_number = e.permit_number
@@ -1852,3 +1864,7 @@ UNION ALL
 SELECT 'ERROR', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'FEE_IN_LIEU_PERCENT'
 FROM permit_facts
 WHERE fil_admin_rows = 0
+UNION ALL
+SELECT 'ERROR', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'LINE_LIMIT'
+FROM line_flags
+HAVING COUNT(*) >= 99999

@@ -1556,7 +1556,7 @@ public class PermitRpcRepository extends OracleRepositorySupport {
           setLongOrNull(cs, 35, row.oicRequestPieces());
           setDoubleOrNull(cs, 36, row.oicRequestVolume());
           cs.setString(37, trim(row.productTypeCode()));
-          // A null date skips the procedure's own recalc; the app runs it below.
+          // A null 2-11 date skips the procedure's recalc unless the application date is null.
           setDateOrNull(cs, 38, null);
         });
     if (recalculateFees) {

@@ -17,7 +17,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * THE.LEXIS.SET_FIL_CALULATED_VALUES in app SQL: the same values on the same rows, from one query
- * and three batched updates.
+ * and batched updates.
  */
 public final class PermitFeeRecalculator {
 
@@ -32,10 +32,18 @@ public final class PermitFeeRecalculator {
              FEE_IN_LIEU = ?,
              MULTIPLICATION_FACTOR = ?,
              SCALE_DETAIL_FEE = ?,
-             EXEMPTION_OVERRIDE_RATE = ?,
              UPDATE_USERID = ?,
              UPDATE_TIMESTAMP = ?
        WHERE EXPORT_SCALE_DETAIL_ID = ?
+      """;
+
+  // The procedure's own rule, checked against the row as it is now: a null rate stays null.
+  static final String UPDATE_SCALE_OVERRIDE_RATE =
+      """
+      UPDATE THE.EXPORT_SCALE_DETAIL
+         SET EXEMPTION_OVERRIDE_RATE = ?
+       WHERE EXPORT_SCALE_DETAIL_ID = ?
+         AND EXEMPTION_OVERRIDE_RATE <> ?
       """;
 
   static final String UPDATE_PACKAGE_FEE =
@@ -128,10 +136,21 @@ public final class PermitFeeRecalculator {
             setDecimal(ps, 3, line.fil());
             setDecimal(ps, 4, line.mf());
             setDecimal(ps, 5, line.fee());
-            setDecimal(ps, 6, line.overrideRate());
-            ps.setString(7, line.updateUserId());
-            ps.setTimestamp(8, line.updateTimestamp());
-            ps.setString(9, line.itemKey());
+            ps.setString(6, line.updateUserId());
+            ps.setTimestamp(7, line.updateTimestamp());
+            ps.setString(8, line.itemKey());
+          });
+    }
+    List<FeeRow> fixedRateLines = lines.stream().filter(line -> line.overrideRate() != null).toList();
+    if (!fixedRateLines.isEmpty()) {
+      jdbcTemplate.batchUpdate(
+          UPDATE_SCALE_OVERRIDE_RATE,
+          fixedRateLines,
+          fixedRateLines.size(),
+          (ps, line) -> {
+            ps.setBigDecimal(1, line.overrideRate());
+            ps.setString(2, line.itemKey());
+            ps.setBigDecimal(3, line.overrideRate());
           });
     }
     if (!packages.isEmpty()) {
