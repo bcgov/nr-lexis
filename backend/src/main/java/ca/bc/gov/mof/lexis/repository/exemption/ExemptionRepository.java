@@ -171,11 +171,20 @@ public class ExemptionRepository extends OracleRepositorySupport {
         INNER JOIN EXPORT_EXEMPTION_STATUS_CODE EESC
           ON EESC.EXPORT_EXEMPTION_STATUS_CODE = EE.EXPORT_EXEMPTION_STATUS_CODE
       """;
-  private static final String PAGE_FIRST_SEARCH_TAIL =
+  private static final String FILTER_FIRST_SEARCH_PREFIX =
+      """
+      WITH FILTERED_EXEMPTIONS AS (
+        SELECT /*+ MATERIALIZE */ EE.EXEMPTION_NUMBER
+        FROM EXPORT_EXEMPTION EE
+      """;
+  // Closes the candidate CTE named by %1$s, then builds the canonical application, permit volume
+  // and regions for its exemptions only. EEA and EPD have no EXEMPTION_NUMBER index, so the hints
+  // build each CTE once and hash-join it instead of scanning the table per exemption.
+  private static final String CANDIDATE_SEARCH_TAIL =
       """
       ),
       CANONICAL_EXEMPTION_APPLICATION AS (
-        SELECT
+        SELECT /*+ MATERIALIZE USE_HASH(PE_CANON CANON_EEA) */
           CANON_EEA.APPLICATION_NUMBER,
           CANON_EEA.EXEMPTION_NUMBER,
           CANON_EEA.EXPORT_SCHEDULE_ID,
@@ -188,49 +197,49 @@ public class ExemptionRepository extends OracleRepositorySupport {
                      CANON_EEA.APPLICATION_NUMBER DESC
           ) AS CANONICAL_RANK
         FROM EXPORT_EXEMPTION_APPLICATION CANON_EEA
-        INNER JOIN PAGE_EXEMPTIONS PE_CANON
+        INNER JOIN %1$s PE_CANON
           ON PE_CANON.EXEMPTION_NUMBER = CANON_EEA.EXEMPTION_NUMBER
         LEFT JOIN EXPORT_SCHEDULE CANON_ES
           ON CANON_ES.EXPORT_SCHEDULE_ID = CANON_EEA.EXPORT_SCHEDULE_ID
       ),
       PERMIT_VOLUME_BY_EXEMPTION AS (
-        SELECT EPD.EXEMPTION_NUMBER, SUM(EPD.PERMIT_VOLUME) AS USED_VOLUME
+        SELECT /*+ MATERIALIZE USE_HASH(PE_VOLUME EPD) */ EPD.EXEMPTION_NUMBER, SUM(EPD.PERMIT_VOLUME) AS USED_VOLUME
         FROM EXPORT_PERMIT_DETAIL EPD
-        INNER JOIN PAGE_EXEMPTIONS PE_VOLUME
+        INNER JOIN %1$s PE_VOLUME
           ON PE_VOLUME.EXEMPTION_NUMBER = EPD.EXEMPTION_NUMBER
         WHERE EPD.EXPORT_PERMIT_STATUS_CODE <> 'CAN'
         GROUP BY EPD.EXEMPTION_NUMBER
       ),
       EXEMPTION_ORG_UNIT AS (
-        SELECT
+        SELECT /*+ MATERIALIZE */
           EXEMPTION_NUMBER,
           LISTAGG(ORG_UNIT_CODE, ', ') WITHIN GROUP (ORDER BY ORG_UNIT_CODE)
             AS ORG_UNIT_NAME
         FROM (
-          SELECT DISTINCT
+          SELECT /*+ USE_HASH(PE_IEEA IEEA) */ DISTINCT
             IEEA.EXEMPTION_NUMBER,
             IOU.ORG_UNIT_NO,
             IOU.ORG_UNIT_CODE
           FROM EXPORT_EXEMPTION_APPLICATION IEEA
-          INNER JOIN PAGE_EXEMPTIONS PE_IEEA
+          INNER JOIN %1$s PE_IEEA
             ON PE_IEEA.EXEMPTION_NUMBER = IEEA.EXEMPTION_NUMBER
           INNER JOIN ORG_UNIT IOU
             ON IOU.ORG_UNIT_NO = IEEA.ORG_UNIT_NO
           WHERE IEEA.OIC_INDICATOR = 'N'
           UNION
-          SELECT DISTINCT
+          SELECT /*+ USE_HASH(PE_OEO OEO) */ DISTINCT
             OEO.EXEMPTION_NUMBER,
             OOU.ORG_UNIT_NO,
             OOU.ORG_UNIT_CODE
           FROM OIC_EXEMPTION_ORG_UNIT OEO
-          INNER JOIN PAGE_EXEMPTIONS PE_OEO
+          INNER JOIN %1$s PE_OEO
             ON PE_OEO.EXEMPTION_NUMBER = OEO.EXEMPTION_NUMBER
           INNER JOIN ORG_UNIT OOU
             ON OOU.ORG_UNIT_NO = OEO.ORG_UNIT_NO
         )
         GROUP BY EXEMPTION_NUMBER
       )
-      SELECT
+      SELECT /*+ USE_HASH(EEA PV EO) */
         EE.EXEMPTION_NUMBER,
         EE.APPROVED_VOLUME,
         EE.APPROVAL_DATE,
@@ -256,7 +265,7 @@ public class ExemptionRepository extends OracleRepositorySupport {
             THEN COALESCE(EEA.OWNER_CLIENT_NUMBER, '')
           ELSE ''
         END AS OWNER_CLIENT_NUMBER
-      FROM PAGE_EXEMPTIONS PE
+      FROM %1$s PE
       INNER JOIN EXPORT_EXEMPTION EE
         ON EE.EXEMPTION_NUMBER = PE.EXEMPTION_NUMBER
       LEFT JOIN CANONICAL_EXEMPTION_APPLICATION EEA
@@ -271,6 +280,11 @@ public class ExemptionRepository extends OracleRepositorySupport {
       LEFT JOIN EXEMPTION_ORG_UNIT EO
         ON EO.EXEMPTION_NUMBER = EE.EXEMPTION_NUMBER
       """;
+  // At most one page of exemptions, so page-first keeps Oracle's own plan.
+  private static final String PAGE_FIRST_SEARCH_TAIL =
+      CANDIDATE_SEARCH_TAIL.formatted("PAGE_EXEMPTIONS").replaceAll(" /\\*\\+ [^*]* \\*/", "");
+  private static final String FILTER_FIRST_SEARCH_TAIL =
+      CANDIDATE_SEARCH_TAIL.formatted("FILTERED_EXEMPTIONS");
   private static final String ACCESSIBLE_EXEMPTIONS_CTE =
       """
       ACCESSIBLE_EXEMPTIONS AS (
@@ -537,20 +551,18 @@ public class ExemptionRepository extends OracleRepositorySupport {
   public Page<ExemptionSearchResultDto> search(
       ExemptionSearchCriteria criteria, Integer knownTotal) {
     String scopedClientNumber = broadClientNumber(criteria);
-    DirectSql countSqlWhere = buildSearchWhere(criteria, "", scopedClientNumber);
-    DirectSql pageSqlWhere =
-        buildSearchWhere(criteria, buildSearchOrder(criteria.sortField()), scopedClientNumber);
-    String countSelect = buildCountSelect(criteria, scopedClientNumber);
-    String pageSelect = buildPageSelect(criteria, scopedClientNumber);
+    String order = buildSearchOrder(criteria.sortField());
     int totalElements =
         knownTotal == null
-            ? queryDirectCount(countSelect, countSqlWhere)
+            ? queryDirectCount(
+                buildCountSelect(criteria, scopedClientNumber),
+                buildSearchWhere(criteria, "", scopedClientNumber))
             : Math.max(0, knownTotal);
     if (supportsScopedSummaryPageFirstSearch(criteria, scopedClientNumber)) {
       return queryDirectPageWithTail(
           buildScopedPageFirstSearchPrefix(),
-          pageSqlWhere,
-          PAGE_FIRST_SEARCH_TAIL + buildSearchOrder(criteria.sortField()),
+          buildSearchWhere(criteria, order, scopedClientNumber),
+          PAGE_FIRST_SEARCH_TAIL + order,
           criteria.page(),
           criteria.size(),
           totalElements,
@@ -559,16 +571,50 @@ public class ExemptionRepository extends OracleRepositorySupport {
     if (supportsPageFirstSearch(criteria, scopedClientNumber)) {
       return queryDirectPageWithTail(
           PAGE_FIRST_SEARCH_PREFIX,
-          pageSqlWhere,
-          PAGE_FIRST_SEARCH_TAIL + buildSearchOrder(criteria.sortField()),
+          buildSearchWhere(criteria, order, scopedClientNumber),
+          PAGE_FIRST_SEARCH_TAIL + order,
           criteria.page(),
           criteria.size(),
           totalElements,
           this::mapSearchResult);
     }
+    if (scopedClientNumber == null) {
+      return searchFilterFirst(criteria, order, totalElements);
+    }
     return queryDirectPage(
-        pageSelect,
-        pageSqlWhere,
+        buildScopedPageSelect(criteria.includeBlanketOic()),
+        buildSearchWhere(criteria, order, scopedClientNumber),
+        criteria.page(),
+        criteria.size(),
+        totalElements,
+        this::mapSearchResult);
+  }
+
+  /**
+   * Staff page with a client filter or a sort other than exemption number: the exemption filters
+   * pick FILTERED_EXEMPTIONS first, and only those get the canonical application, volume and
+   * regions.
+   */
+  private Page<ExemptionSearchResultDto> searchFilterFirst(
+      ExemptionSearchCriteria criteria, String order, int totalElements) {
+    DirectSqlBuilder exemptionWhere = newDirectSqlBuilder();
+    DirectSqlBuilder canonicalApplicationWhere = newDirectSqlBuilder();
+    addSearchPredicates(criteria, null, exemptionWhere, canonicalApplicationWhere, true);
+    DirectSql exemptionFilter = exemptionWhere.build("");
+    if (exemptionFilter.sql().equals(newDirectSqlBuilder().build("").sql())) {
+      // No filter: every exemption is a candidate, so build the whole table once as before.
+      return queryDirectPage(
+          SEARCH_EXEMPTIONS,
+          canonicalApplicationWhere.build(order),
+          criteria.page(),
+          criteria.size(),
+          totalElements,
+          this::mapSearchResult);
+    }
+    canonicalApplicationWhere.addLeadingBinds(exemptionFilter.bindValues().toArray());
+    return queryDirectPage(
+        FILTER_FIRST_SEARCH_PREFIX + exemptionFilter.sql() + FILTER_FIRST_SEARCH_TAIL,
+        canonicalApplicationWhere.build(order),
         criteria.page(),
         criteria.size(),
         totalElements,
@@ -589,8 +635,25 @@ public class ExemptionRepository extends OracleRepositorySupport {
       // The scoped candidate CTE appears before the ordinary WHERE predicates.
       where.addLeadingBinds(scopedClientNumber, scopedClientNumber);
     }
+    addSearchPredicates(criteria, scopedClientNumber, where, where, false);
+    return where.build(suffix);
+  }
 
+  /**
+   * Adds the exemption filters to exemptionWhere and the client filters on the canonical
+   * application (EEA) to canonicalApplicationWhere. With prefilterClients, exemptionWhere also
+   * keeps only exemptions with any application matching the client filters.
+   */
+  private void addSearchPredicates(
+      ExemptionSearchCriteria criteria,
+      String scopedClientNumber,
+      DirectSqlBuilder exemptionWhere,
+      DirectSqlBuilder canonicalApplicationWhere,
+      boolean prefilterClients) {
     LinkedApplicationMatch linked = linkedApplicationMatch(criteria, scopedClientNumber);
+    ClientMatch client = clientMatch(criteria);
+    ExemptionSet clientSet =
+        prefilterClients && client != null ? client.anyApplicationSet() : null;
     List<RegionFilter> regionFilters = new ArrayList<>();
     // INTENTIONAL_LEGACY_DIVERGENCE(HISTORICAL_ORG_UNIT_SEARCH_VISIBILITY):
     // Apply region scope only when the caller supplies it. Injecting today's active regions would
@@ -608,58 +671,118 @@ public class ExemptionRepository extends OracleRepositorySupport {
     if (linked != null) {
       sets.add(linked.asSet());
     }
+    if (clientSet != null) {
+      sets.add(clientSet);
+    }
     regionFilters.stream().map(RegionFilter::set).filter(Objects::nonNull).forEach(sets::add);
     boolean intersectSets = sets.size() > 1;
 
     if (linked != null && !intersectSets) {
-      where.addRawWithBinds(linked.existsClause(), linked.bindValues().toArray());
+      exemptionWhere.addRawWithBinds(linked.existsClause(), linked.bindValues().toArray());
     }
-    where.addLike("EE.EXEMPTION_NUMBER", criteria.exemptionNumber());
+    exemptionWhere.addLike("EE.EXEMPTION_NUMBER", criteria.exemptionNumber());
     if ("NULL".equals(trim(criteria.exemptionType()))) {
       // None refers to the exemption's own missing type, not an unlinked application.
-      where.addRaw(" AND EE.EXPORT_EXEMPTION_TYPE_CODE IS NULL");
+      exemptionWhere.addRaw(" AND EE.EXPORT_EXEMPTION_TYPE_CODE IS NULL");
     } else {
-      where.addEquals("EE.EXPORT_EXEMPTION_TYPE_CODE", criteria.exemptionType());
+      exemptionWhere.addEquals("EE.EXPORT_EXEMPTION_TYPE_CODE", criteria.exemptionType());
     }
     if (criteria.excludeBlanketOic()) {
-      where.addRaw(" AND EE.EXPORT_EXEMPTION_TYPE_CODE != 'B'");
+      exemptionWhere.addRaw(" AND EE.EXPORT_EXEMPTION_TYPE_CODE != 'B'");
     }
-    where.addEquals("EE.EXPORT_EXEMPTION_STATUS_CODE", criteria.exemptionStatus());
-    where.addLike("EEA.OWNER_CLIENT_NUMBER", criteria.ownerClientNumber());
-    // Legacy also stores the owner in AGENT_CLIENT_NUMBER on owner applications, so only an agent
-    // application names an agent.
-    where.addLike(
-        "CASE WHEN EEA.EXPORT_APPLICANT_TYPE_CODE = 'A' THEN EEA.AGENT_CLIENT_NUMBER END",
-        criteria.agentClientNumber());
-
-    String applicantClientNumber = trim(criteria.applicantClientNumber());
-    if (applicantClientNumber != null && !criteria.broadClientMatch()) {
-      // For an explicit staff Applicant filter, the owner is the applicant only when no agent
-      // is recorded. Broad industry visibility is applied by the scoped candidate CTE.
-      where.addRawWithBinds(
-          " AND (EEA.AGENT_CLIENT_NUMBER LIKE '%' || ? || '%' "
-              + "OR EEA.OWNER_CLIENT_NUMBER LIKE '%' || ? || '%' "
-              + "AND EEA.AGENT_CLIENT_NUMBER IS NULL)",
-          applicantClientNumber,
-          applicantClientNumber);
+    exemptionWhere.addEquals("EE.EXPORT_EXEMPTION_STATUS_CODE", criteria.exemptionStatus());
+    if (client != null) {
+      canonicalApplicationWhere.addRawWithBinds(
+          client.conditions("EEA"), client.bindValues().toArray());
     }
 
     for (RegionFilter regionFilter : regionFilters) {
       if (regionFilter.set() == null) {
-        where.addRaw(regionFilter.exemptionPredicate());
+        exemptionWhere.addRaw(regionFilter.exemptionPredicate());
       } else if (!intersectSets) {
-        where.addRawWithBinds(
+        exemptionWhere.addRawWithBinds(
             " AND EE.EXEMPTION_NUMBER IN (" + regionFilter.set().sql() + ")",
             regionFilter.set().bindValues().toArray());
       }
     }
+    if (clientSet != null && !intersectSets) {
+      exemptionWhere.addRawWithBinds(
+          " AND EE.EXEMPTION_NUMBER IN (" + clientSet.sql() + ")",
+          clientSet.bindValues().toArray());
+    }
     if (intersectSets) {
-      addIntersectedSets(where, sets);
+      addIntersectedSets(exemptionWhere, sets);
       if (linked != null && linked.listingDate()) {
-        where.addRaw(LISTING_DATE_TYPE_PREDICATE);
+        exemptionWhere.addRaw(LISTING_DATE_TYPE_PREDICATE);
       }
     }
-    return where.build(suffix);
+  }
+
+  /** Staff owner, agent and applicant filters, or null when none is set. */
+  private ClientMatch clientMatch(ExemptionSearchCriteria criteria) {
+    String ownerClientNumber = trim(criteria.ownerClientNumber());
+    String agentClientNumber = trim(criteria.agentClientNumber());
+    // Broad industry visibility is applied by the scoped candidate CTE, not as an Applicant filter.
+    String applicantClientNumber =
+        criteria.broadClientMatch() ? null : trim(criteria.applicantClientNumber());
+    if (ownerClientNumber == null && agentClientNumber == null && applicantClientNumber == null) {
+      return null;
+    }
+    return new ClientMatch(ownerClientNumber, agentClientNumber, applicantClientNumber);
+  }
+
+  private record ClientMatch(
+      String ownerClientNumber, String agentClientNumber, String applicantClientNumber) {
+
+    /** The filters on one application row, with the given alias. */
+    String conditions(String alias) {
+      StringBuilder conditions = new StringBuilder();
+      if (ownerClientNumber != null) {
+        conditions.append(" AND " + alias + ".OWNER_CLIENT_NUMBER LIKE '%' || ? || '%'");
+      }
+      if (agentClientNumber != null) {
+        // Legacy also stores the owner in AGENT_CLIENT_NUMBER on owner applications, so only an
+        // agent application names an agent.
+        conditions.append(
+            " AND CASE WHEN " + alias + ".EXPORT_APPLICANT_TYPE_CODE = 'A' THEN "
+                + alias + ".AGENT_CLIENT_NUMBER END LIKE '%' || ? || '%'");
+      }
+      if (applicantClientNumber != null) {
+        // The owner is the applicant only when no agent is recorded.
+        conditions.append(
+            " AND (" + alias + ".AGENT_CLIENT_NUMBER LIKE '%' || ? || '%' "
+                + "OR " + alias + ".OWNER_CLIENT_NUMBER LIKE '%' || ? || '%' "
+                + "AND " + alias + ".AGENT_CLIENT_NUMBER IS NULL)");
+      }
+      return conditions.toString();
+    }
+
+    List<Object> bindValues() {
+      List<Object> bindValues = new ArrayList<>();
+      if (ownerClientNumber != null) {
+        bindValues.add(ownerClientNumber);
+      }
+      if (agentClientNumber != null) {
+        bindValues.add(agentClientNumber);
+      }
+      if (applicantClientNumber != null) {
+        bindValues.add(applicantClientNumber);
+        bindValues.add(applicantClientNumber);
+      }
+      return List.copyOf(bindValues);
+    }
+
+    /**
+     * Exemptions with any application matching the filters: a superset of those whose canonical
+     * application matches, read once.
+     */
+    ExemptionSet anyApplicationSet() {
+      return new ExemptionSet(
+          "SELECT EEA_CLIENT.EXEMPTION_NUMBER FROM EXPORT_EXEMPTION_APPLICATION EEA_CLIENT "
+              + "WHERE EEA_CLIENT.EXEMPTION_NUMBER IS NOT NULL"
+              + conditions("EEA_CLIENT"),
+          bindValues());
+    }
   }
 
   /**
@@ -765,13 +888,9 @@ public class ExemptionRepository extends OracleRepositorySupport {
     return criteria.broadClientMatch() ? trim(criteria.applicantClientNumber()) : null;
   }
 
-  private String buildPageSelect(
-      ExemptionSearchCriteria criteria, String scopedClientNumber) {
-    if (scopedClientNumber == null) {
-      return SEARCH_EXEMPTIONS;
-    }
+  private String buildScopedPageSelect(boolean includeBlanketOic) {
     return "WITH "
-        + buildAccessibleExemptionsCte(criteria.includeBlanketOic())
+        + buildAccessibleExemptionsCte(includeBlanketOic)
         + ", "
         + SCOPED_CANONICAL_EXEMPTION_APPLICATION_CTE
         + SCOPED_SEARCH_EXEMPTIONS_TAIL;
