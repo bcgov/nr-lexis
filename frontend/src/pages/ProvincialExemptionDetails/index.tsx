@@ -120,6 +120,7 @@ import {
   getResponseStatus,
   isClientErrorResponse,
   isRecordBusyError,
+  PERMIT_CREATE_BUSY_MESSAGE,
   RECORD_BUSY_MESSAGE,
   saveFailureMessage,
 } from '@/utils/http-error'
@@ -2001,15 +2002,12 @@ const ProvincialExemptionDetailsPage = () => {
       newPermitPath = `/provincial/permit/${encodeURIComponent(permitNumber)}`
     } catch (error) {
       console.error(error)
-      if (isRecordBusyError(error)) {
-        setActionResult({ kind: 'error', message: RECORD_BUSY_MESSAGE })
-        return
-      }
       setPermitCreationRequiresReload(true)
       setActionResult({
         kind: 'error',
-        message:
-          'The permit request outcome could not be confirmed. Reload this exemption and check the Permits tab before trying again.',
+        message: isRecordBusyError(error)
+          ? PERMIT_CREATE_BUSY_MESSAGE
+          : 'The permit request outcome could not be confirmed. Reload this exemption and check the Permits tab before trying again.',
       })
     } finally {
       setCreatingPermit(false)

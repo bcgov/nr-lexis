@@ -1491,6 +1491,29 @@ describe('permit creation from an exemption', () => {
     consoleError.mockRestore()
   })
 
+  it('says a busy Blanket OIC create was not saved and still requires a reload', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    mockRole(['LEXIS_APPLICATION_APPROVER'], ['createPermit', 'savePermit'])
+    configureBlanketOicCreationDependencies()
+    vi.mocked(addPermitDetail).mockRejectedValue({
+      response: { status: 503, data: { code: 'RECORD_BUSY' } },
+    })
+    renderPage(activeBlanketOicExemption)
+
+    await openPermitsTab()
+    await openBlanketOicCreatePage()
+    await fillRequiredBlanketOicFields()
+    await userEvent.click(screen.getByRole('button', { name: 'Save permit' }))
+
+    expect(
+      await screen.findByText(
+        "An earlier change to this exemption is still saving, so this permit wasn't created. Wait a few minutes, then reload this exemption and check the Permits tab before trying again.",
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Save permit' })).not.toBeInTheDocument()
+    consoleError.mockRestore()
+  })
+
   it('shows the authoritative creation error and stays on the exemption', async () => {
     vi.mocked(createPermitFromExemption).mockResolvedValue({
       success: false,
@@ -1566,7 +1589,7 @@ describe('permit creation from an exemption', () => {
     consoleError.mockRestore()
   })
 
-  it('asks to wait and retry, without a reload, when another save holds the exemption', async () => {
+  it('says a busy create was not saved and still requires a reload before retrying', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     vi.mocked(createPermitFromExemption).mockRejectedValue({
       response: { status: 503, data: { code: 'RECORD_BUSY' } },
@@ -1583,15 +1606,10 @@ describe('permit creation from an exemption', () => {
 
     expect(
       await screen.findByText(
-        'An earlier change to this record is still saving. Wait a few minutes, then try again.',
+        "An earlier change to this exemption is still saving, so this permit wasn't created. Wait a few minutes, then reload this exemption and check the Permits tab before trying again.",
       ),
     ).toBeInTheDocument()
-    expect(
-      screen.queryByText(
-        'The permit request outcome could not be confirmed. Reload this exemption and check the Permits tab before trying again.',
-      ),
-    ).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Create permit', hidden: true })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: 'Apply for new permit' })).not.toBeInTheDocument()
     consoleError.mockRestore()
   })
 

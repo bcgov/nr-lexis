@@ -30,6 +30,10 @@ export const getResponseMessage = (error: unknown): string | undefined => {
 export const RECORD_BUSY_MESSAGE =
   'An earlier change to this record is still saving. Wait a few minutes, then try again.'
 
+// An earlier create may still commit, so a retry from this page could add a second permit.
+export const PERMIT_CREATE_BUSY_MESSAGE =
+  "An earlier change to this exemption is still saving, so this permit wasn't created. Wait a few minutes, then reload this exemption and check the Permits tab before trying again."
+
 /** A save the server turned away, unapplied, because another save on the record is still running. */
 export const isRecordBusyError = (error: unknown): boolean =>
   getResponseStatus(error) === 503 &&
