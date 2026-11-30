@@ -1007,6 +1007,26 @@ class ExemptionRepositoryTest {
   }
 
   @Test
+  void unfilteredNonDefaultSortPageShouldKeepTheWholeTableQuery() {
+    TestExemptionRepository repository =
+        new TestExemptionRepository(List.of(exemptionResult("EX-1")));
+
+    repository.search(
+        new ExemptionSearchCriteria(
+            null, null, null, null, null, null, null, null, null, null,
+            false, false, "balanceRemaining DESC", 0, 10));
+
+    // Every exemption would be a candidate, so the page builds the whole table once.
+    assertThat(repository.pageSelectSql())
+        .startsWith("WITH CANONICAL_EXEMPTION_APPLICATION AS")
+        .contains("FROM EXPORT_EXEMPTION EE\nLEFT JOIN CANONICAL_EXEMPTION_APPLICATION EEA")
+        .doesNotContain("FILTERED_EXEMPTIONS", "PAGE_EXEMPTIONS", "/*+");
+    assertThat(repository.whereSql())
+        .isEqualTo(" WHERE 1=1 ORDER BY VOLUME_REMAINING DESC, EE.EXEMPTION_NUMBER DESC");
+    assertThat(repository.bindValues()).isEmpty();
+  }
+
+  @Test
   void searchAndCountShouldExcludeBlanketOicWhenVisibilityIsDenied() {
     TestExemptionRepository repository = new TestExemptionRepository();
     ExemptionSearchCriteria criteria =
