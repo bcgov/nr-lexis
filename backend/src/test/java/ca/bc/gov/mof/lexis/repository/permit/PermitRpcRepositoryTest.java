@@ -488,6 +488,25 @@ class PermitRpcRepositoryTest {
   }
 
   @Test
+  @SuppressWarnings("unchecked")
+  void scaleFeeKeysShouldReadEachRowOnThePermitAsStored() throws Exception {
+    when(resultSet.getString("EXPORT_SCALE_DETAIL_ID")).thenReturn("103");
+    when(resultSet.getString("TIMBER_MARK")).thenReturn("TM3");
+    when(resultSet.getString("EXPORT_SPECIES_CODE")).thenReturn("HE");
+    when(resultSet.getString("EXPORT_GRADE_CODE")).thenReturn("A");
+    when(resultSet.getString("PACKAGE_NUMBER")).thenReturn("PKG-903  ");
+    when(jdbcTemplate.query(
+            eq(ScaleDetailWriteQueries.SCALE_FEE_KEYS_ON_PERMIT), any(RowMapper.class), eq(7000123L)))
+        .thenAnswer(
+            invocation ->
+                List.of(((RowMapper<?>) invocation.getArgument(1)).mapRow(resultSet, 0)));
+
+    assertThat(new PermitRpcRepository(jdbcTemplate).findScaleFeeKeysByPermitNumber(7000123L))
+        .containsExactly(
+            new PermitRpcRepository.ScaleFeeKeyRow("103", "TM3", "HE", "A", "PKG-903  "));
+  }
+
+  @Test
   void scaleUpdateWithoutFeeRecalcShouldFailForAMissingRow() {
     when(jdbcTemplate.update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, "103")).thenReturn(0);
     var record = new PermitRpcRepository.ScaleMutationRecord(

@@ -2047,37 +2047,27 @@ public class OracleApplicationDetailsRpcService implements ApplicationDetailsRpc
       return false;
     }
 
-    List<ApplicationDetailsRpcRepository.ScaleMutationRow> scales =
-        repository.findScaleMutationDetailsByPackageNumber(currentPackageNumber);
-    // The permit's fee recalc runs once, after its last row, where UPDATE_SCALE ran it per row.
-    Map<Long, ApplicationDetailsRpcRepository.ScaleMutationRow> lastScaleByPermit = new HashMap<>();
-    for (ApplicationDetailsRpcRepository.ScaleMutationRow scale : scales) {
-      if (scale.exportPermitDetailNumber() != null) {
-        lastScaleByPermit.put(scale.exportPermitDetailNumber(), scale);
-      }
-    }
-    for (ApplicationDetailsRpcRepository.ScaleMutationRow scale : scales) {
-      ApplicationDetailsRpcRepository.ScaleMutationRecord renamed =
-          new ApplicationDetailsRpcRepository.ScaleMutationRecord(
-              scale.scaleDetailId(),
-              scale.timberMark(),
-              scale.piecesCount(),
-              scale.speciesGradeVolume(),
-              record.packageNumber(),
-              scale.speciesCode(),
-              scale.gradeCode(),
-              scale.applicationNumber(),
-              scale.exportPermitDetailNumber(),
-              0.0d,
-              scale.entryUserId(),
-              scale.entryTimestamp(),
-              defaultMutationUser(userId));
-      if (!repository.updateScaleDetailWithoutFeeRecalc(renamed)) {
+    for (ApplicationDetailsRpcRepository.ScaleMutationRow scale :
+        repository.findScaleMutationDetailsByPackageNumber(currentPackageNumber)) {
+      boolean updated =
+          repository.updateScaleDetail(
+              new ApplicationDetailsRpcRepository.ScaleMutationRecord(
+                  scale.scaleDetailId(),
+                  scale.timberMark(),
+                  scale.piecesCount(),
+                  scale.speciesGradeVolume(),
+                  record.packageNumber(),
+                  scale.speciesCode(),
+                  scale.gradeCode(),
+                  scale.applicationNumber(),
+                  scale.exportPermitDetailNumber(),
+                  0.0d,
+                  scale.entryUserId(),
+                  scale.entryTimestamp(),
+                  defaultMutationUser(userId)));
+      if (!updated) {
         markRollbackOnly();
         return false;
-      }
-      if (scale.equals(lastScaleByPermit.get(scale.exportPermitDetailNumber()))) {
-        repository.recalculatePermitFees(scale.exportPermitDetailNumber());
       }
     }
 

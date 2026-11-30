@@ -127,5 +127,17 @@ public final class ScaleDetailWriteQueries {
       WHERE SD.EXPORT_SCALE_DETAIL_ID = ?
       """;
 
+  /** The recalc refreshes one row per timber mark, species, grade and package on the permit. */
+  public static final String SCALE_FEE_KEYS_ON_PERMIT =
+      """
+      SELECT ESD.EXPORT_SCALE_DETAIL_ID,
+             ESD.TIMBER_MARK,
+             ESD.EXPORT_SPECIES_CODE,
+             ESD.EXPORT_GRADE_CODE,
+             ESD.PACKAGE_NUMBER
+      FROM THE.EXPORT_SCALE_DETAIL ESD
+      WHERE ESD.EXPORT_PERMIT_DETAIL_NUMBER = ?
+      """;
+
   private ScaleDetailWriteQueries() {}
 }

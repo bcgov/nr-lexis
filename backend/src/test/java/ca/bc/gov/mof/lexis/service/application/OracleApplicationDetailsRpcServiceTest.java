@@ -3043,7 +3043,7 @@ class OracleApplicationDetailsRpcServiceTest {
   }
 
   @Test
-  void updatePackageShouldRenamePackageAndMoveScalesWithOneFeeRecalcPerPermit() {
+  void updatePackageShouldRenamePackageAndMoveScales() {
     Instant entryTimestamp = Instant.parse("2026-05-01T12:00:00Z");
     when(repository.findPackageMutationByPackageNumber("PKG-903"))
         .thenReturn(
@@ -3072,11 +3072,8 @@ class OracleApplicationDetailsRpcServiceTest {
                     7000123L, "idir\\old", entryTimestamp),
                 new ApplicationDetailsRpcRepository.ScaleMutationRow(
                     "57", "TM001", 10L, 12.5d, "PKG-903", "FI", "1", 1000456L,
-                    7000999L, "idir\\old", entryTimestamp),
-                new ApplicationDetailsRpcRepository.ScaleMutationRow(
-                    "58", "TM001", 10L, 12.5d, "PKG-903", "FI", "1", 1000456L,
                     7000123L, "idir\\old", entryTimestamp)));
-    when(repository.updateScaleDetailWithoutFeeRecalc(any())).thenReturn(true);
+    when(repository.updateScaleDetail(any())).thenReturn(true);
     when(repository.deletePackageById("PKG-903", "idir\\jsmith")).thenReturn(true);
 
     ApplicationDetailsRpcService.PackagePersistenceResult response =
@@ -3100,20 +3097,17 @@ class OracleApplicationDetailsRpcServiceTest {
     assertThat(response.valid()).isTrue();
     assertThat(response.packageNumber()).isEqualTo("PKG-904");
 
-    // Each permit's fees are recalculated once, right after its last row.
-    ArgumentCaptor<ApplicationDetailsRpcRepository.ScaleMutationRecord> renamed =
+    // Every row keeps its own UPDATE_SCALE, so each recalc and the old package's audited fee match
+    // legacy before DELETE_PACKAGE.
+    ArgumentCaptor<ApplicationDetailsRpcRepository.ScaleMutationRecord> scaleCaptor =
         ArgumentCaptor.forClass(ApplicationDetailsRpcRepository.ScaleMutationRecord.class);
     var order = inOrder(repository);
-    order.verify(repository, times(3)).updateScaleDetailWithoutFeeRecalc(renamed.capture());
-    order.verify(repository).recalculatePermitFees(7000999L);
-    order.verify(repository).updateScaleDetailWithoutFeeRecalc(renamed.capture());
-    order.verify(repository).recalculatePermitFees(7000123L);
+    order.verify(repository, times(3)).updateScaleDetail(scaleCaptor.capture());
     order.verify(repository).deletePackageById("PKG-903", "idir\\jsmith");
-    verify(repository, times(2)).recalculatePermitFees(any());
-    assertThat(renamed.getAllValues())
+    assertThat(scaleCaptor.getAllValues())
         .extracting(ApplicationDetailsRpcRepository.ScaleMutationRecord::scaleDetailId)
-        .containsExactly("55", "56", "57", "58");
-    assertThat(renamed.getAllValues())
+        .containsExactly("55", "56", "57");
+    assertThat(scaleCaptor.getAllValues())
         .allSatisfy(
             row -> {
               assertThat(row.packageNumber()).isEqualTo("PKG-904");

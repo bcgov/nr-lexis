@@ -63,6 +63,7 @@ import ca.bc.gov.mof.lexis.repository.permit.PermitRpcRepository.PermitPackageAp
 import ca.bc.gov.mof.lexis.repository.permit.PermitRpcRepository.PermitScaleDetailRow;
 import ca.bc.gov.mof.lexis.repository.permit.PermitRpcRepository.PackageCandidateRow;
 import ca.bc.gov.mof.lexis.repository.permit.PermitRpcRepository.PermitMutationRow;
+import ca.bc.gov.mof.lexis.repository.permit.PermitRpcRepository.ScaleFeeKeyRow;
 import ca.bc.gov.mof.lexis.repository.permit.PermitRpcRepository.ScaleMutationRecord;
 import ca.bc.gov.mof.lexis.repository.permit.PermitRpcRepository.ScaleMutationRow;
 import ca.bc.gov.mof.lexis.repository.review.ApplicationReviewRepository;
@@ -1419,11 +1420,14 @@ public class OraclePermitDetailsRpcService implements PermitDetailsRpcService {
         markRollbackOnly();
         return failureMutationResponse(List.of(balanceError.get()), null);
       }
+      boolean recalcFeesAfterEveryRow =
+          recalcFeesAfterEveryRow(permit.permitNumber(), unassignedScales);
       for (int index = 0; index < unassignedScales.size(); index++) {
         if (!attachScaleToPermit(
             unassignedScales.get(index),
             permit.permitNumber(),
             normalizedUserId,
+            recalcFeesAfterEveryRow,
             index == unassignedScales.size() - 1)) {
           markRollbackOnly();
           return failureMutationResponse(
@@ -2484,6 +2488,7 @@ public class OraclePermitDetailsRpcService implements PermitDetailsRpcService {
             ? Optional.empty()
             : balanceRemainingForAddedScales(permit.get());
     BigDecimal addedVolume = BigDecimal.ZERO;
+    List<ScaleMutationRow> includedScales = new ArrayList<>(included.size());
     for (boolean attach : List.of(false, true)) {
       for (String scaleId : attach ? included : excluded) {
         Optional<ScaleMutationRow> existing = repository.findScaleMutationById(scaleId);
@@ -2533,13 +2538,24 @@ public class OraclePermitDetailsRpcService implements PermitDetailsRpcService {
           addedVolume = addedVolume.subtract(scaleVolume(scale));
         }
 
-        boolean updated =
-            attach
-                ? attachScaleToPermit(scale, permitNumber, userId, scaleId.equals(included.getLast()))
-                : updateScalePermitAssignment(scale, null, userId);
-        if (!updated) {
+        if (attach) {
+          includedScales.add(scale);
+        } else if (!updateScalePermitAssignment(scale, null, userId)) {
           return failurePersistenceResponse(List.of("Unable to update scale detail."), permitNumber);
         }
+      }
+    }
+
+    // Written after the removals above, once every included row is known.
+    boolean recalcFeesAfterEveryRow = recalcFeesAfterEveryRow(permitNumber, includedScales);
+    for (int index = 0; index < includedScales.size(); index++) {
+      if (!attachScaleToPermit(
+          includedScales.get(index),
+          permitNumber,
+          userId,
+          recalcFeesAfterEveryRow,
+          index == includedScales.size() - 1)) {
+        return failurePersistenceResponse(List.of("Unable to update scale detail."), permitNumber);
       }
     }
 
@@ -2825,11 +2841,15 @@ public class OraclePermitDetailsRpcService implements PermitDetailsRpcService {
    */
   private Optional<PermitPersistenceRpcResponseDto> attachApplicationScales(
       Long permitNumber, List<ApplicationScalePlan> plans, String userId) {
-    int scalesLeftToAttach = planScaleCount(plans);
+    List<ScaleMutationRow> attachingScales =
+        plans.stream().flatMap(plan -> plan.scales().stream()).toList();
+    boolean recalcFeesAfterEveryRow = recalcFeesAfterEveryRow(permitNumber, attachingScales);
+    int scalesLeftToAttach = attachingScales.size();
     for (ApplicationScalePlan plan : plans) {
       for (ScaleMutationRow scale : plan.scales()) {
         scalesLeftToAttach--;
-        if (!attachScaleToPermit(scale, permitNumber, userId, scalesLeftToAttach == 0)) {
+        if (!attachScaleToPermit(
+            scale, permitNumber, userId, recalcFeesAfterEveryRow, scalesLeftToAttach == 0)) {
           markRollbackOnly();
           return Optional.of(
               failurePersistenceResponse(
@@ -4458,11 +4478,19 @@ public class OraclePermitDetailsRpcService implements PermitDetailsRpcService {
   }
 
   /**
-   * Rows get UPDATE_SCALE's audit row and update without its per-row fee recalc; the save's last
-   * row then recalculates the whole permit once, which leaves the fees a run per row left.
+   * With {@code recalcFeesAfterEveryRow} the row goes through UPDATE_SCALE and its full-permit fee
+   * recalc, as legacy did. Otherwise it gets UPDATE_SCALE's audit row and update without the recalc,
+   * and the save's last row then recalculates the whole permit once.
    */
   private boolean attachScaleToPermit(
-      ScaleMutationRow scale, Long permitNumber, String userId, boolean lastScaleOfSave) {
+      ScaleMutationRow scale,
+      Long permitNumber,
+      String userId,
+      boolean recalcFeesAfterEveryRow,
+      boolean lastScaleOfSave) {
+    if (recalcFeesAfterEveryRow) {
+      return updateScalePermitAssignment(scale, permitNumber, userId);
+    }
     boolean attached =
         scale != null
             && repository.updateScaleDetailWithoutFeeRecalc(
@@ -4471,6 +4499,47 @@ public class OraclePermitDetailsRpcService implements PermitDetailsRpcService {
       repository.recalculatePermitFees(permitNumber);
     }
     return attached;
+  }
+
+  /**
+   * SET_FIL_CALULATED_VALUES refreshes only one row per timber mark, species, grade and package.
+   * When rows on the permit after this save share that key, a single final recalc would leave the
+   * others stale, so the save keeps legacy's recalc after every row. Read after the save's removals.
+   */
+  private boolean recalcFeesAfterEveryRow(Long permitNumber, List<ScaleMutationRow> attachingScales) {
+    if (attachingScales.size() < 2) {
+      return false;
+    }
+    Map<String, FeeRecalcKey> keyByScaleId = new HashMap<>();
+    for (ScaleFeeKeyRow row : repository.findScaleFeeKeysByPermitNumber(permitNumber)) {
+      keyByScaleId.put(
+          trimToNull(row.scaleDetailId()),
+          FeeRecalcKey.of(
+              row.timberMark(), row.exportSpeciesCode(), row.exportGradeCode(), row.packageNumber()));
+    }
+    for (ScaleMutationRow scale : attachingScales) {
+      keyByScaleId.put(
+          trimToNull(scale.scaleDetailId()),
+          FeeRecalcKey.of(
+              scale.timberMark(),
+              scale.exportSpeciesCode(),
+              scale.exportGradeCode(),
+              scale.packageNumber()));
+    }
+    return new HashSet<>(keyByScaleId.values()).size() < keyByScaleId.size();
+  }
+
+  /** Trimmed, so keys Oracle compares as different can only match here, never the reverse. */
+  private record FeeRecalcKey(
+      String timberMark, String speciesCode, String gradeCode, String packageNumber) {
+    static FeeRecalcKey of(
+        String timberMark, String speciesCode, String gradeCode, String packageNumber) {
+      return new FeeRecalcKey(
+          trimToNull(timberMark),
+          trimToNull(speciesCode),
+          trimToNull(gradeCode),
+          trimToNull(packageNumber));
+    }
   }
 
   private static ScaleMutationRecord scalePermitAssignment(
