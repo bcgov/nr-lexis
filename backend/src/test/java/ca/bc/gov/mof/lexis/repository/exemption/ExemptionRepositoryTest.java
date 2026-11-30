@@ -436,7 +436,7 @@ class ExemptionRepositoryTest {
         .contains("ROW_NUMBER() OVER")
         .contains("EEA.CANONICAL_RANK = 1")
         .contains("PERMIT_VOLUME_BY_EXEMPTION AS")
-        .contains("SELECT\n  EE.EXEMPTION_NUMBER")
+        .contains("SELECT /*+ USE_HASH(EEA PV EO) */\n  EE.EXEMPTION_NUMBER")
         .doesNotContain("FIND_EXEMPTIONS_BY_CRITERIA");
     assertThat(repository.whereSql())
         .isEqualTo(
@@ -520,7 +520,8 @@ class ExemptionRepositoryTest {
         .isEqualTo("SELECT COUNT(*) FROM EXPORT_EXEMPTION EE");
     assertThat(repository.pageSelectSql())
         .startsWith("WITH PAGE_EXEMPTIONS AS")
-        .contains("INNER JOIN PAGE_EXEMPTIONS PE_CANON");
+        .contains("INNER JOIN PAGE_EXEMPTIONS PE_CANON")
+        .doesNotContain("/*+");
     assertThat(repository.bindValues())
         .containsExactly(
             java.sql.Date.valueOf("2026-11-12"),
@@ -948,7 +949,7 @@ class ExemptionRepositoryTest {
     assertThat(repository.pageSelectSql())
         .startsWith(
             "WITH FILTERED_EXEMPTIONS AS (\n"
-                + "  SELECT EE.EXEMPTION_NUMBER\n"
+                + "  SELECT /*+ MATERIALIZE */ EE.EXEMPTION_NUMBER\n"
                 + "  FROM EXPORT_EXEMPTION EE\n"
                 + " WHERE 1=1 AND EE.EXPORT_EXEMPTION_TYPE_CODE = ? "
                 + "AND EE.EXEMPTION_NUMBER IN ((SELECT EEA_CLIENT.EXEMPTION_NUMBER "
@@ -963,6 +964,14 @@ class ExemptionRepositoryTest {
             "FROM EXPORT_EXEMPTION_APPLICATION IEEA INNER JOIN FILTERED_EXEMPTIONS PE_IEEA",
             "FROM OIC_EXEMPTION_ORG_UNIT OEO INNER JOIN FILTERED_EXEMPTIONS PE_OEO",
             "FROM FILTERED_EXEMPTIONS PE INNER JOIN EXPORT_EXEMPTION EE")
+        // The filter can keep thousands of exemptions: build each CTE once and hash-join it.
+        .contains(
+            "SELECT /*+ MATERIALIZE USE_HASH(PE_CANON CANON_EEA) */",
+            "SELECT /*+ MATERIALIZE USE_HASH(PE_VOLUME EPD) */",
+            "SELECT /*+ MATERIALIZE */\n",
+            "SELECT /*+ USE_HASH(PE_IEEA IEEA) */ DISTINCT",
+            "SELECT /*+ USE_HASH(PE_OEO OEO) */ DISTINCT",
+            "SELECT /*+ USE_HASH(EEA PV EO) */")
         .doesNotContain("PAGE_EXEMPTIONS", " EEA.OWNER_CLIENT_NUMBER LIKE");
     assertThat(repository.whereSql())
         .isEqualTo(
@@ -986,7 +995,7 @@ class ExemptionRepositoryTest {
     assertThat(repository.pageSelectSql())
         .startsWith(
             "WITH FILTERED_EXEMPTIONS AS (\n"
-                + "  SELECT EE.EXEMPTION_NUMBER\n"
+                + "  SELECT /*+ MATERIALIZE */ EE.EXEMPTION_NUMBER\n"
                 + "  FROM EXPORT_EXEMPTION EE\n"
                 + repository.countWhereSql
                 + "),\n")

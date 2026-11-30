@@ -100,16 +100,17 @@ public class ExemptionRepository extends OracleRepositorySupport {
   private static final String FILTER_FIRST_SEARCH_PREFIX =
       """
       WITH FILTERED_EXEMPTIONS AS (
-        SELECT EE.EXEMPTION_NUMBER
+        SELECT /*+ MATERIALIZE */ EE.EXEMPTION_NUMBER
         FROM EXPORT_EXEMPTION EE
       """;
   // Closes the candidate CTE named by %1$s, then builds the canonical application, permit volume
-  // and regions for its exemptions only.
+  // and regions for its exemptions only. EEA and EPD have no EXEMPTION_NUMBER index, so the hints
+  // build each CTE once and hash-join it instead of scanning the table per exemption.
   private static final String CANDIDATE_SEARCH_TAIL =
       """
       ),
       CANONICAL_EXEMPTION_APPLICATION AS (
-        SELECT
+        SELECT /*+ MATERIALIZE USE_HASH(PE_CANON CANON_EEA) */
           CANON_EEA.APPLICATION_NUMBER,
           CANON_EEA.EXEMPTION_NUMBER,
           CANON_EEA.EXPORT_SCHEDULE_ID,
@@ -128,7 +129,7 @@ public class ExemptionRepository extends OracleRepositorySupport {
           ON CANON_ES.EXPORT_SCHEDULE_ID = CANON_EEA.EXPORT_SCHEDULE_ID
       ),
       PERMIT_VOLUME_BY_EXEMPTION AS (
-        SELECT EPD.EXEMPTION_NUMBER, SUM(EPD.PERMIT_VOLUME) AS USED_VOLUME
+        SELECT /*+ MATERIALIZE USE_HASH(PE_VOLUME EPD) */ EPD.EXEMPTION_NUMBER, SUM(EPD.PERMIT_VOLUME) AS USED_VOLUME
         FROM EXPORT_PERMIT_DETAIL EPD
         INNER JOIN %1$s PE_VOLUME
           ON PE_VOLUME.EXEMPTION_NUMBER = EPD.EXEMPTION_NUMBER
@@ -136,12 +137,12 @@ public class ExemptionRepository extends OracleRepositorySupport {
         GROUP BY EPD.EXEMPTION_NUMBER
       ),
       EXEMPTION_ORG_UNIT AS (
-        SELECT
+        SELECT /*+ MATERIALIZE */
           EXEMPTION_NUMBER,
           LISTAGG(ORG_UNIT_CODE, ', ') WITHIN GROUP (ORDER BY ORG_UNIT_CODE)
             AS ORG_UNIT_NAME
         FROM (
-          SELECT DISTINCT
+          SELECT /*+ USE_HASH(PE_IEEA IEEA) */ DISTINCT
             IEEA.EXEMPTION_NUMBER,
             IOU.ORG_UNIT_NO,
             IOU.ORG_UNIT_CODE
@@ -152,7 +153,7 @@ public class ExemptionRepository extends OracleRepositorySupport {
             ON IOU.ORG_UNIT_NO = IEEA.ORG_UNIT_NO
           WHERE IEEA.OIC_INDICATOR = 'N'
           UNION
-          SELECT DISTINCT
+          SELECT /*+ USE_HASH(PE_OEO OEO) */ DISTINCT
             OEO.EXEMPTION_NUMBER,
             OOU.ORG_UNIT_NO,
             OOU.ORG_UNIT_CODE
@@ -164,7 +165,7 @@ public class ExemptionRepository extends OracleRepositorySupport {
         )
         GROUP BY EXEMPTION_NUMBER
       )
-      SELECT
+      SELECT /*+ USE_HASH(EEA PV EO) */
         EE.EXEMPTION_NUMBER,
         EE.APPROVED_VOLUME,
         EE.APPROVAL_DATE,
@@ -205,8 +206,9 @@ public class ExemptionRepository extends OracleRepositorySupport {
       LEFT JOIN EXEMPTION_ORG_UNIT EO
         ON EO.EXEMPTION_NUMBER = EE.EXEMPTION_NUMBER
       """;
+  // At most one page of exemptions, so page-first keeps Oracle's own plan.
   private static final String PAGE_FIRST_SEARCH_TAIL =
-      CANDIDATE_SEARCH_TAIL.formatted("PAGE_EXEMPTIONS");
+      CANDIDATE_SEARCH_TAIL.formatted("PAGE_EXEMPTIONS").replaceAll(" /\\*\\+ [^*]* \\*/", "");
   private static final String FILTER_FIRST_SEARCH_TAIL =
       CANDIDATE_SEARCH_TAIL.formatted("FILTERED_EXEMPTIONS");
   private static final String ACCESSIBLE_EXEMPTIONS_CTE =
