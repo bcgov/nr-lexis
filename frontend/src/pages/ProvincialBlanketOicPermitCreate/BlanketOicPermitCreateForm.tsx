@@ -79,6 +79,7 @@ import './BlanketOicPermitCreateForm.scss'
 import RequiredFieldsLegend from '@/components/RequiredFieldsLegend'
 import { ClientDetailsRows } from '@/pages/shared/ClientDetailsRows'
 import { RecordField, RecordFieldGrid, RecordFieldRow } from '@/pages/shared/RecordFieldGrid'
+import { isRecordBusyError, PERMIT_CREATE_BUSY_MESSAGE } from '@/utils/http-error'
 import { displayVolume, formatVolume } from '@/utils/volume'
 
 type BlanketOicPermitForm = {
@@ -911,7 +912,9 @@ const BlanketOicPermitCreateForm = ({
     } catch (error) {
       console.error(error)
       reportUnknownOutcome(
-        'The permit request outcome could not be confirmed. Reload this exemption and check the Permits tab before trying again.',
+        isRecordBusyError(error)
+          ? PERMIT_CREATE_BUSY_MESSAGE
+          : 'The permit request outcome could not be confirmed. Reload this exemption and check the Permits tab before trying again.',
       )
       return false
     } finally {

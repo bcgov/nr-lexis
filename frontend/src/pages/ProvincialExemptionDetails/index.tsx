@@ -116,7 +116,14 @@ import {
 } from '@/service/provincial-exemption-documents-service'
 import { createPermitFromExemption } from '@/service/provincial-permit-documents-invoices-service'
 import { withoutActionError, type ActionResult } from '@/utils/action-result'
-import { getResponseStatus, isClientErrorResponse } from '@/utils/http-error'
+import {
+  getResponseStatus,
+  isClientErrorResponse,
+  isRecordBusyError,
+  PERMIT_CREATE_BUSY_MESSAGE,
+  RECORD_BUSY_MESSAGE,
+  saveFailureMessage,
+} from '@/utils/http-error'
 import { sanitizeNotificationText } from '@/utils/notification-messages'
 import { firstStringField, isRecord } from '@/utils/record'
 import { displayValueText, formatPhoneNumber } from '@/utils/text'
@@ -1778,7 +1785,7 @@ const ProvincialExemptionDetailsPage = () => {
         source: resultSource,
         kind: 'error',
         title: saveErrorTitle,
-        message: 'Unable to save the exemption.',
+        message: saveFailureMessage(error, 'Unable to save the exemption.'),
         focusOnReveal: true,
       })
       return false
@@ -1878,6 +1885,9 @@ const ProvincialExemptionDetailsPage = () => {
       console.error(error)
       if (isClientErrorResponse(error)) {
         return { approvedNumbers: [], message: approvalRequestFailureMessage(error), warning: true }
+      }
+      if (isRecordBusyError(error)) {
+        return { approvedNumbers: [], message: RECORD_BUSY_MESSAGE, warning: true }
       }
       // After a 5xx or lost response the approval may still have been saved, so show the
       // current status.
@@ -1995,8 +2005,9 @@ const ProvincialExemptionDetailsPage = () => {
       setPermitCreationRequiresReload(true)
       setActionResult({
         kind: 'error',
-        message:
-          'The permit request outcome could not be confirmed. Reload this exemption and check the Permits tab before trying again.',
+        message: isRecordBusyError(error)
+          ? PERMIT_CREATE_BUSY_MESSAGE
+          : 'The permit request outcome could not be confirmed. Reload this exemption and check the Permits tab before trying again.',
       })
     } finally {
       setCreatingPermit(false)
@@ -2101,6 +2112,10 @@ const ProvincialExemptionDetailsPage = () => {
       }
     } catch (error) {
       console.error(error)
+      if (isRecordBusyError(error)) {
+        setAddApplicationError(RECORD_BUSY_MESSAGE)
+        return
+      }
       if (!isClientErrorResponse(error)) {
         // Without a client error the link may have been saved, so show the current list.
         try {
