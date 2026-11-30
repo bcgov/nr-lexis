@@ -211,6 +211,7 @@ import {
 import { withoutActionError, type ActionResult } from '@/utils/action-result'
 import { formatBusinessIsoDate } from '@/utils/date'
 import { fieldErrorText, fieldErrorTexts } from '@/utils/field-error'
+import { isRecordBusyError, RECORD_BUSY_MESSAGE, saveFailureMessage } from '@/utils/http-error'
 import {
   defaultPermitExpiryDate,
   formatPermitNumber,
@@ -4315,7 +4316,13 @@ const ProvincialPermitDetailsPage = () => {
       } catch (error) {
         if (isLatestRequest()) {
           console.error(error)
-          setActionResult(sectionSaveError(resultSubject, resultSource, 'Unable to save permit.'))
+          setActionResult(
+            sectionSaveError(
+              resultSubject,
+              resultSource,
+              saveFailureMessage(error, 'Unable to save permit.'),
+            ),
+          )
         }
         return false
       } finally {
@@ -4480,7 +4487,11 @@ const ProvincialPermitDetailsPage = () => {
         if (isLatestRequest()) {
           console.error(error)
           setActionResult(
-            sectionSaveError('Shipping details', resultSource, 'Unable to save shipping.'),
+            sectionSaveError(
+              'Shipping details',
+              resultSource,
+              saveFailureMessage(error, 'Unable to save shipping.'),
+            ),
           )
         }
         return false
@@ -4577,6 +4588,15 @@ const ProvincialPermitDetailsPage = () => {
     } catch (error) {
       if (isLatestRequest()) {
         console.error(error)
+        if (!saved && isRecordBusyError(error)) {
+          setActionResult({
+            kind: 'error',
+            message: RECORD_BUSY_MESSAGE,
+            source: 'scale-summary',
+            focusOnReveal: true,
+          })
+          return false
+        }
         setPermitDetailRefreshRequired(saved ? 'saved' : 'unconfirmed')
         setEditContextLoaded(false)
         setActionResult({
@@ -4707,6 +4727,10 @@ const ProvincialPermitDetailsPage = () => {
     } catch (error) {
       if (isLatestRequest()) {
         console.error(error)
+        if (!saved && isRecordBusyError(error)) {
+          setActionResult(sectionSaveError('Permit details', resultSource, RECORD_BUSY_MESSAGE))
+          return null
+        }
         setPermitDetailRefreshRequired(saved ? 'saved' : 'unconfirmed')
         setEditContextLoaded(false)
         if (saved) {
@@ -5050,7 +5074,11 @@ const ProvincialPermitDetailsPage = () => {
       if (isLatestRequest()) {
         console.error(error)
         setActionResult(
-          sectionSaveError('Fee override', 'fees', 'Unable to save the permit fee override.'),
+          sectionSaveError(
+            'Fee override',
+            'fees',
+            saveFailureMessage(error, 'Unable to save the permit fee override.'),
+          ),
         )
       }
       return false
@@ -5120,7 +5148,10 @@ const ProvincialPermitDetailsPage = () => {
       } catch (error) {
         if (isLatestRequest()) {
           console.error(error)
-          setActionResult({ kind: 'error', message: 'Unable to update permit item rows.' })
+          setActionResult({
+            kind: 'error',
+            message: saveFailureMessage(error, 'Unable to update permit item rows.'),
+          })
         }
       } finally {
         endPermitMutation(isLatestRequest)
@@ -5226,7 +5257,7 @@ const ProvincialPermitDetailsPage = () => {
         setActionResult({
           kind: 'error',
           title: 'Application not added.',
-          message: 'Unable to add application to the permit.',
+          message: saveFailureMessage(error, 'Unable to add application to the permit.'),
           source: resultSource,
         })
       }
@@ -5558,7 +5589,11 @@ const ProvincialPermitDetailsPage = () => {
       return true
     } catch (error) {
       console.error(error)
-      if (onSamePermit()) setBoicPackageErrorMessage('Unable to save the Blanket OIC package.')
+      if (onSamePermit()) {
+        setBoicPackageErrorMessage(
+          saveFailureMessage(error, 'Unable to save the Blanket OIC package.'),
+        )
+      }
       return false
     } finally {
       if (onSamePermit()) setIsSavingBoicPackage(false)
@@ -5614,7 +5649,7 @@ const ProvincialPermitDetailsPage = () => {
       } catch (error) {
         if (!failureMessage) {
           console.error(error)
-          failureMessage = 'Unable to delete the Blanket OIC package.'
+          failureMessage = saveFailureMessage(error, 'Unable to delete the Blanket OIC package.')
         }
         throw new Error(failureMessage)
       } finally {
@@ -5741,7 +5776,11 @@ const ProvincialPermitDetailsPage = () => {
       return true
     } catch (error) {
       console.error(error)
-      if (onSamePermit()) setBoicScaleErrorMessage('Unable to add Blanket OIC scale detail.')
+      if (onSamePermit()) {
+        setBoicScaleErrorMessage(
+          saveFailureMessage(error, 'Unable to add Blanket OIC scale detail.'),
+        )
+      }
       return false
     } finally {
       if (onSamePermit()) {
@@ -5941,7 +5980,11 @@ const ProvincialPermitDetailsPage = () => {
         return false
       } catch (error) {
         console.error(error)
-        if (onSamePermit()) setPermitApprovalEmailErrorMessage('Unable to send permit email.')
+        if (onSamePermit()) {
+          setPermitApprovalEmailErrorMessage(
+            saveFailureMessage(error, 'Unable to send permit email.'),
+          )
+        }
         return false
       } finally {
         if (onSamePermit()) setIsSendingPermitEmail(false)

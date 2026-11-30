@@ -26,3 +26,17 @@ export const getResponseMessage = (error: unknown): string | undefined => {
   const { message } = error.response.data
   return typeof message === 'string' && message.trim() ? message.trim() : undefined
 }
+
+export const RECORD_BUSY_MESSAGE =
+  'An earlier change to this record is still saving. Wait a few minutes, then try again.'
+
+/** A save the server turned away, unapplied, because another save on the record is still running. */
+export const isRecordBusyError = (error: unknown): boolean =>
+  getResponseStatus(error) === 503 &&
+  isRecord(error) &&
+  isRecord(error.response) &&
+  isRecord(error.response.data) &&
+  error.response.data.code === 'RECORD_BUSY'
+
+export const saveFailureMessage = (error: unknown, fallback: string): string =>
+  isRecordBusyError(error) ? RECORD_BUSY_MESSAGE : fallback

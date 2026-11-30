@@ -76,6 +76,7 @@ import RequiredFieldsLegend from '@/components/RequiredFieldsLegend'
 import { formatPackageNumberLabel } from '@/utils/text'
 import { RecordField, RecordFieldGrid, RecordFieldRow } from '@/pages/shared/RecordFieldGrid'
 import './ApplicationItemsPanel.scss'
+import { saveFailureMessage } from '@/utils/http-error'
 import { formatVolume } from '@/utils/volume'
 
 type PackageFormState = {
@@ -1469,8 +1470,11 @@ function ProvincialApplicationItemsPanel({
           `Package ${nextPackageNumber} was saved, but application items could not be refreshed. Reload before changing packages again.`,
         )
       }
-    } catch {
-      showItemActionError('Unable to save package details.', 'Package not saved')
+    } catch (error) {
+      showItemActionError(
+        saveFailureMessage(error, 'Unable to save package details.'),
+        'Package not saved',
+      )
       requestDrawerErrorFocus()
     } finally {
       setIsSavingPackage(false)
@@ -1555,8 +1559,11 @@ function ProvincialApplicationItemsPanel({
           `Package ${nextPackageNumber} was created, but application items could not be refreshed. Reload before changing packages again.`,
         )
       }
-    } catch {
-      showItemActionError('Unable to create package.', 'Package not created')
+    } catch (error) {
+      showItemActionError(
+        saveFailureMessage(error, 'Unable to create package.'),
+        'Package not created',
+      )
       requestDrawerErrorFocus()
     } finally {
       setIsSavingPackage(false)
@@ -1682,8 +1689,8 @@ function ProvincialApplicationItemsPanel({
         )
         setPendingItemFocus('items')
       }
-    } catch {
-      setScaleActionErrorMessage('Unable to add scale.')
+    } catch (error) {
+      setScaleActionErrorMessage(saveFailureMessage(error, 'Unable to add scale.'))
       requestDrawerErrorFocus()
     } finally {
       setIsSavingScale(false)

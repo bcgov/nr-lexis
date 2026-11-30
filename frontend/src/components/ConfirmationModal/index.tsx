@@ -4,6 +4,7 @@ import { AppNotification } from '@/components/AppNotification'
 import Modal from '@/components/Modal'
 import { useModalCloseDisabled } from '@/components/Modal/useModalCloseDisabled'
 import { focusedElement } from '@/utils/focus'
+import { saveFailureMessage } from '@/utils/http-error'
 import { genericActionFailureMessage } from '@/utils/notification-messages'
 
 import './ConfirmationModal.css'
@@ -146,7 +147,10 @@ const ConfirmationModal = ({
         onError(error)
       } else {
         setFailureMessage(
-          error instanceof Error && error.message ? error.message : genericActionFailureMessage,
+          saveFailureMessage(
+            error,
+            error instanceof Error && error.message ? error.message : genericActionFailureMessage,
+          ),
         )
       }
     } finally {

@@ -1566,6 +1566,35 @@ describe('permit creation from an exemption', () => {
     consoleError.mockRestore()
   })
 
+  it('asks to wait and retry, without a reload, when another save holds the exemption', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.mocked(createPermitFromExemption).mockRejectedValue({
+      response: { status: 503, data: { code: 'RECORD_BUSY' } },
+    })
+    renderPage(activeMinisterialExemption)
+
+    await openPermitsTab()
+    await userEvent.click(screen.getByRole('button', { name: 'Apply for new permit' }))
+    await userEvent.click(
+      within(screen.getByRole('dialog', { name: 'Apply for new permit' })).getByRole('button', {
+        name: 'Create permit',
+      }),
+    )
+
+    expect(
+      await screen.findByText(
+        'An earlier change to this record is still saving. Wait a few minutes, then try again.',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText(
+        'The permit request outcome could not be confirmed. Reload this exemption and check the Permits tab before trying again.',
+      ),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Create permit', hidden: true })).toBeEnabled()
+    consoleError.mockRestore()
+  })
+
   it('requires a reload when creation succeeds without a usable permit number', async () => {
     vi.mocked(createPermitFromExemption).mockResolvedValue({
       success: true,

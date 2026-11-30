@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ca.bc.gov.mof.lexis.dto.report.LexisReportRequestDto;
+import ca.bc.gov.mof.lexis.service.coordination.DistributedLockBusyException;
 import ca.bc.gov.mof.lexis.service.coordination.InvalidRecordVersionException;
 import ca.bc.gov.mof.lexis.service.coordination.MissingRecordVersionException;
 import ca.bc.gov.mof.lexis.service.coordination.OptimisticRecordType;
@@ -137,6 +138,24 @@ class LexisApiExceptionHandlerTest {
   }
 
   @Test
+  void busyRecordShouldReturnRetryableServiceUnavailableWithRecordBusyCode() throws Exception {
+    mockMvc
+        .perform(get("/test/record-busy"))
+        .andExpect(status().isServiceUnavailable())
+        .andExpect(header().string("Retry-After", "5"))
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.code").value("RECORD_BUSY"));
+  }
+
+  @Test
+  void saturatedAsyncCapacityShouldNotClaimTheRecordIsBusy() throws Exception {
+    mockMvc
+        .perform(get("/test/task-rejected"))
+        .andExpect(status().isServiceUnavailable())
+        .andExpect(jsonPath("$.code").doesNotExist());
+  }
+
+  @Test
   void reportValidationFailureShouldReturnProblemDetailBadRequest() throws Exception {
     mockMvc
         .perform(get("/test/report-validation-failure"))
@@ -246,6 +265,12 @@ class LexisApiExceptionHandlerTest {
     @GetMapping("/test/task-rejected")
     String rejectTask() {
       throw new TaskRejectedException("mvc-stream queue is full");
+    }
+
+    @GetMapping("/test/record-busy")
+    String recordBusy() {
+      throw new DistributedLockBusyException(
+          "Another LEXIS operation is updating the same record. Try again shortly.");
     }
 
     @GetMapping("/test/report-validation-failure")
