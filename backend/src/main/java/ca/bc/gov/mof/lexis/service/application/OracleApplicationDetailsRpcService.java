@@ -2049,7 +2049,7 @@ public class OracleApplicationDetailsRpcService implements ApplicationDetailsRpc
 
     List<ApplicationDetailsRpcRepository.ScaleMutationRow> scales =
         repository.findScaleMutationDetailsByPackageNumber(currentPackageNumber);
-    // UPDATE_SCALE recalculates the whole permit's fees, so only each permit's last row runs it.
+    // The permit's fee recalc runs once, after its last row, where UPDATE_SCALE ran it per row.
     Map<Long, ApplicationDetailsRpcRepository.ScaleMutationRow> lastScaleByPermit = new HashMap<>();
     for (ApplicationDetailsRpcRepository.ScaleMutationRow scale : scales) {
       if (scale.exportPermitDetailNumber() != null) {
@@ -2072,13 +2072,12 @@ public class OracleApplicationDetailsRpcService implements ApplicationDetailsRpc
               scale.entryUserId(),
               scale.entryTimestamp(),
               defaultMutationUser(userId));
-      boolean updated =
-          scale.equals(lastScaleByPermit.get(scale.exportPermitDetailNumber()))
-              ? repository.updateScaleDetail(renamed)
-              : repository.updateScaleDetailWithoutFeeRecalc(renamed);
-      if (!updated) {
+      if (!repository.updateScaleDetailWithoutFeeRecalc(renamed)) {
         markRollbackOnly();
         return false;
+      }
+      if (scale.equals(lastScaleByPermit.get(scale.exportPermitDetailNumber()))) {
+        repository.recalculatePermitFees(scale.exportPermitDetailNumber());
       }
     }
 

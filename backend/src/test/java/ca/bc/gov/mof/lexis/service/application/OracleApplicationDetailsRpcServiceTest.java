@@ -3077,7 +3077,6 @@ class OracleApplicationDetailsRpcServiceTest {
                     "58", "TM001", 10L, 12.5d, "PKG-903", "FI", "1", 1000456L,
                     7000123L, "idir\\old", entryTimestamp)));
     when(repository.updateScaleDetailWithoutFeeRecalc(any())).thenReturn(true);
-    when(repository.updateScaleDetail(any())).thenReturn(true);
     when(repository.deletePackageById("PKG-903", "idir\\jsmith")).thenReturn(true);
 
     ApplicationDetailsRpcService.PackagePersistenceResult response =
@@ -3101,24 +3100,20 @@ class OracleApplicationDetailsRpcServiceTest {
     assertThat(response.valid()).isTrue();
     assertThat(response.packageNumber()).isEqualTo("PKG-904");
 
-    // UPDATE_SCALE recalculates the whole permit, so it runs only for each permit's last row.
-    ArgumentCaptor<ApplicationDetailsRpcRepository.ScaleMutationRecord> withoutRecalc =
-        ArgumentCaptor.forClass(ApplicationDetailsRpcRepository.ScaleMutationRecord.class);
-    ArgumentCaptor<ApplicationDetailsRpcRepository.ScaleMutationRecord> withRecalc =
+    // Each permit's fees are recalculated once, right after its last row.
+    ArgumentCaptor<ApplicationDetailsRpcRepository.ScaleMutationRecord> renamed =
         ArgumentCaptor.forClass(ApplicationDetailsRpcRepository.ScaleMutationRecord.class);
     var order = inOrder(repository);
-    order.verify(repository, times(2)).updateScaleDetailWithoutFeeRecalc(withoutRecalc.capture());
-    order.verify(repository, times(2)).updateScaleDetail(withRecalc.capture());
+    order.verify(repository, times(3)).updateScaleDetailWithoutFeeRecalc(renamed.capture());
+    order.verify(repository).recalculatePermitFees(7000999L);
+    order.verify(repository).updateScaleDetailWithoutFeeRecalc(renamed.capture());
+    order.verify(repository).recalculatePermitFees(7000123L);
     order.verify(repository).deletePackageById("PKG-903", "idir\\jsmith");
-    assertThat(withoutRecalc.getAllValues())
+    verify(repository, times(2)).recalculatePermitFees(any());
+    assertThat(renamed.getAllValues())
         .extracting(ApplicationDetailsRpcRepository.ScaleMutationRecord::scaleDetailId)
-        .containsExactly("55", "56");
-    assertThat(withRecalc.getAllValues())
-        .extracting(ApplicationDetailsRpcRepository.ScaleMutationRecord::scaleDetailId)
-        .containsExactly("57", "58");
-    assertThat(
-            java.util.stream.Stream.concat(
-                withoutRecalc.getAllValues().stream(), withRecalc.getAllValues().stream()))
+        .containsExactly("55", "56", "57", "58");
+    assertThat(renamed.getAllValues())
         .allSatisfy(
             row -> {
               assertThat(row.packageNumber()).isEqualTo("PKG-904");

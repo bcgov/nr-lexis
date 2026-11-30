@@ -436,10 +436,22 @@ public class PermitRpcRepository extends OracleRepositorySupport {
       LEXIS_GROUP_9_PACKAGE + "INSERT_PERMIT_DETAIL(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
   private static final String UPDATE_PERMIT_DETAIL =
       LEXIS_GROUP_9_PACKAGE + "UPDATE_PERMIT_DETAIL(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+  // UPDATE_PERMIT_DETAIL's fee recalc condition, against the row before the update.
+  static final String PERMIT_FEES_NEED_RECALCULATION =
+      """
+      SELECT CASE
+               WHEN EPD.PERMIT_VOLUME <> ? AND ? >= ? THEN 1
+               WHEN NVL(EPD.OVERRIDE_FEE, 0) <> NVL(?, 0) AND ? >= ? THEN 1
+               WHEN ((EPD.EXPORT_COUNTRY_CODE = 'CA' AND EPD.PERMIT_TOTAL_FEE IS NOT NULL)
+                     OR ? <> EPD.EXPORT_COUNTRY_CODE)
+                    AND ? >= ? THEN 1
+               ELSE 0
+             END
+        FROM THE.EXPORT_PERMIT_DETAIL EPD
+       WHERE EPD.EXPORT_PERMIT_DETAIL_NUMBER = ?
+      """;
   private static final String UPDATE_SCALE =
       LEXIS_GROUP_9_PACKAGE + "UPDATE_SCALE(?,?,?,?,?,?,?,?,?,?,?,?)";
-  private static final String INSERT_SCALE_DETAIL =
-      LEXIS_GROUP_9_PACKAGE + "INSERT_SCALE_DETAIL(?,?,?,?,?,?,?,?,?,?,?,?,?)";
   private static final String DELETE_SCALE_DETAIL =
       LEXIS_GROUP_9_PACKAGE + "DELETE_SCALE_DETAIL(?,?)";
   private static final String FIND_FILE_ATTACHMENT = LEXIS_GROUP_5_PACKAGE + "FIND_FILE_ATTACHMENT(?,?)";
@@ -469,8 +481,16 @@ public class PermitRpcRepository extends OracleRepositorySupport {
   private static final String FIND_LOG_AMV_BY_SCALE = LEXIS_CODES_PACKAGE + "FIND_LOG_AMV(?,?)";
   private static final String IS_PERMIT_MU44 = LEXIS_GROUP_5_PACKAGE + "IS_PERMIT_MU44(?,?)";
 
+  private final PermitFeeRecalculator feeRecalculator;
+
   public PermitRpcRepository(@Qualifier("oracleJdbcTemplate") JdbcTemplate jdbcTemplate) {
     super(jdbcTemplate);
+    this.feeRecalculator = new PermitFeeRecalculator(jdbcTemplate);
+  }
+
+  /** What LEXIS.SET_FIL_CALULATED_VALUES did for the permit. */
+  public void recalculatePermitFees(Long permitNumber) {
+    feeRecalculator.recalculate(permitNumber);
   }
 
   public List<PermitScaleDetailRow> findScaleDetailsByPermitNumber(Long permitNumber) {
@@ -624,8 +644,8 @@ public class PermitRpcRepository extends OracleRepositorySupport {
   }
 
   /**
-   * UPDATE_SCALE without its full-permit fee recalc. The save must end with {@link
-   * #updateScaleDetail} on the permit's last row. False when the row is gone.
+   * UPDATE_SCALE without its fee recalc; the save then recalculates the permit once. False when the
+   * row is gone.
    */
   public boolean updateScaleDetailWithoutFeeRecalc(
       ScaleMutationRecord record, String updateUserId) {
@@ -676,24 +696,38 @@ public class PermitRpcRepository extends OracleRepositorySupport {
       return Optional.empty();
     }
 
-    return queryCursorSingleRequired(
-        INSERT_SCALE_DETAIL,
-        cs -> {
-          cs.setString(1, trim(record.timberMark()));
-          setLongOrNull(cs, 2, record.piecesCount());
-          setDoubleOrNull(cs, 3, record.speciesGradeVolume());
-          cs.setString(4, auditUserOrDefault(record.entryUserId()));
-          setTimestampOrNull(cs, 5, record.entryTimestamp());
-          setStringOrNull(cs, 6, null);
-          setTimestampOrNull(cs, 7, null);
-          cs.setString(8, preservePackageNumber(record.packageNumber()));
-          cs.setString(9, trim(record.exportSpeciesCode()));
-          cs.setString(10, trim(record.exportGradeCode()));
-          setLongOrNull(cs, 11, record.exportPermitDetailNumber());
-          setDoubleOrNull(cs, 12, record.exemptionOverrideRate());
-        },
-        13,
-        this::mapPermitScaleDetailRow)
+    // LEXIS.INSERT_SCALE_DETAIL: the row, the permit's fee recalc, then the row as it now reads.
+    Long scaleDetailId =
+        jdbcTemplate.queryForObject(ScaleDetailWriteQueries.NEXT_SCALE_DETAIL_ID, Long.class);
+    String scaleDetailIdKey = String.valueOf(scaleDetailId);
+    jdbcTemplate.update(
+        ScaleDetailWriteQueries.INSERT_SCALE_ROW,
+        ps -> {
+          ps.setString(1, scaleDetailIdKey);
+          ps.setString(2, trim(record.timberMark()));
+          setLongOrNull(ps, 3, record.piecesCount());
+          setDoubleOrNull(ps, 4, record.speciesGradeVolume());
+          ps.setString(5, auditUserOrDefault(record.entryUserId()));
+          setTimestampOrNull(ps, 6, record.entryTimestamp());
+          setStringOrNull(ps, 7, null);
+          setTimestampOrNull(ps, 8, null);
+          ps.setString(9, preservePackageNumber(record.packageNumber()));
+          ps.setString(10, trim(record.exportSpeciesCode()));
+          ps.setString(11, trim(record.exportGradeCode()));
+          setLongOrNull(ps, 12, record.exportPermitDetailNumber());
+          setDoubleOrNull(ps, 13, record.exemptionOverrideRate());
+          setDoubleOrNull(ps, 14, record.exemptionOverrideRate());
+        });
+    if (record.exportPermitDetailNumber() != null) {
+      feeRecalculator.recalculate(record.exportPermitDetailNumber());
+    }
+    return jdbcTemplate
+        .query(
+            ScaleDetailWriteQueries.SCALE_ROW_BY_ID,
+            ps -> ps.setString(1, scaleDetailIdKey),
+            (rs, rowNum) -> mapPermitScaleDetailRow(rs))
+        .stream()
+        .findFirst()
         .filter(
             row ->
                 ca.bc.gov.mof.lexis.util.ValueUtils.parsePositiveLong(
@@ -1479,6 +1513,8 @@ public class PermitRpcRepository extends OracleRepositorySupport {
       return false;
     }
 
+    boolean recalculateFees =
+        twoElevenImplementDate != null && permitFeesNeedRecalculation(row, twoElevenImplementDate);
     Timestamp now = new Timestamp(System.currentTimeMillis());
     executeProcedureRequired(
         UPDATE_PERMIT_DETAIL,
@@ -1520,9 +1556,38 @@ public class PermitRpcRepository extends OracleRepositorySupport {
           setLongOrNull(cs, 35, row.oicRequestPieces());
           setDoubleOrNull(cs, 36, row.oicRequestVolume());
           cs.setString(37, trim(row.productTypeCode()));
-          setDateOrNull(cs, 38, twoElevenImplementDate);
+          // A null date skips the procedure's own recalc; the app runs it below.
+          setDateOrNull(cs, 38, null);
         });
+    if (recalculateFees) {
+      feeRecalculator.recalculate(row.permitNumber());
+    }
     return true;
+  }
+
+  private boolean permitFeesNeedRecalculation(
+      PermitMutationRow row, LocalDate twoElevenImplementDate) {
+    Integer needed =
+        jdbcTemplate.query(
+            PERMIT_FEES_NEED_RECALCULATION,
+            ps -> {
+              setDoubleOrNull(ps, 1, row.permitVolume());
+              setDateOrNull(ps, 2, row.applicationDate());
+              setDateOrNull(ps, 3, twoElevenImplementDate);
+              setDoubleOrNull(ps, 4, row.overrideFee());
+              setDateOrNull(ps, 5, row.applicationDate());
+              setDateOrNull(ps, 6, twoElevenImplementDate);
+              ps.setString(7, trim(row.countryCode()));
+              setDateOrNull(ps, 8, row.applicationDate());
+              setDateOrNull(ps, 9, twoElevenImplementDate);
+              ps.setLong(10, row.permitNumber());
+            },
+            rs -> rs.next() ? rs.getInt(1) : null);
+    if (needed == null) {
+      throw new DataRetrievalFailureException(
+          "Permit " + row.permitNumber() + " was not found for its update.");
+    }
+    return needed == 1;
   }
 
   /** Loads mutable GBMS history without converting an Oracle failure into an empty history. */
@@ -2154,7 +2219,7 @@ public class PermitRpcRepository extends OracleRepositorySupport {
     }
   }
 
-  private void setDateOrNull(java.sql.CallableStatement cs, int index, LocalDate value)
+  private void setDateOrNull(PreparedStatement cs, int index, LocalDate value)
       throws SQLException {
     if (value == null) {
       cs.setNull(index, Types.TIMESTAMP);
@@ -2179,7 +2244,7 @@ public class PermitRpcRepository extends OracleRepositorySupport {
     cs.setDouble(index, value);
   }
 
-  private void setStringOrNull(java.sql.CallableStatement cs, int index, String value)
+  private void setStringOrNull(PreparedStatement cs, int index, String value)
       throws SQLException {
     String normalized = trim(value);
     if (normalized == null) {

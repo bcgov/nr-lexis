@@ -4458,18 +4458,19 @@ public class OraclePermitDetailsRpcService implements PermitDetailsRpcService {
   }
 
   /**
-   * Only the save's last attached row goes through UPDATE_SCALE and its full-permit fee recalc;
-   * the earlier rows get the same audit row and update without it. The recalc rereads every row on
-   * the permit, so one run on the complete set leaves the fees that a run per row left.
+   * Rows get UPDATE_SCALE's audit row and update without its per-row fee recalc; the save's last
+   * row then recalculates the whole permit once, which leaves the fees a run per row left.
    */
   private boolean attachScaleToPermit(
       ScaleMutationRow scale, Long permitNumber, String userId, boolean lastScaleOfSave) {
-    if (lastScaleOfSave) {
-      return updateScalePermitAssignment(scale, permitNumber, userId);
+    boolean attached =
+        scale != null
+            && repository.updateScaleDetailWithoutFeeRecalc(
+                scalePermitAssignment(scale, permitNumber), userId);
+    if (attached && lastScaleOfSave) {
+      repository.recalculatePermitFees(permitNumber);
     }
-    return scale != null
-        && repository.updateScaleDetailWithoutFeeRecalc(
-            scalePermitAssignment(scale, permitNumber), userId);
+    return attached;
   }
 
   private static ScaleMutationRecord scalePermitAssignment(

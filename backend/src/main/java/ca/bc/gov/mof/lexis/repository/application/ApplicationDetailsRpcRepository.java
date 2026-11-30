@@ -3,6 +3,7 @@ package ca.bc.gov.mof.lexis.repository.application;
 import static ca.bc.gov.mof.lexis.util.ValueUtils.positiveOrNull;
 
 import ca.bc.gov.mof.lexis.repository.oracle.OracleRepositorySupport;
+import ca.bc.gov.mof.lexis.repository.permit.PermitFeeRecalculator;
 import ca.bc.gov.mof.lexis.repository.permit.ScaleDetailWriteQueries;
 import ca.bc.gov.mof.lexis.repository.reference.LexisCodeQueries;
 import ca.bc.gov.mof.lexis.util.LegacyExcolSort;
@@ -110,8 +111,6 @@ public class ApplicationDetailsRpcRepository extends OracleRepositorySupport {
       LEXIS_GROUP_9_PACKAGE + "UPDATE_PACKAGE(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
   private static final String INSERT_SCALE_DETAIL =
       LEXIS_GROUP_9_PACKAGE + "INSERT_SCALE_DETAIL(?,?,?,?,?,?,?,?,?,?,?,?,?)";
-  private static final String UPDATE_SCALE =
-      LEXIS_GROUP_9_PACKAGE + "UPDATE_SCALE(?,?,?,?,?,?,?,?,?,?,?,?)";
   private static final String INSERT_END_USE =
       LEXIS_GROUP_14_PACKAGE + "INSERT_END_USE(?,?,?)";
   private static final String DELETE_END_USE =
@@ -153,8 +152,16 @@ public class ApplicationDetailsRpcRepository extends OracleRepositorySupport {
   // Each statement repeats the list twice, so this keeps each IN list under Oracle's 1,000.
   private static final int PERMIT_NUMBER_LOOKUP_BATCH_SIZE = 500;
 
+  private final PermitFeeRecalculator feeRecalculator;
+
   public ApplicationDetailsRpcRepository(@Qualifier("oracleJdbcTemplate") JdbcTemplate jdbcTemplate) {
     super(jdbcTemplate);
+    this.feeRecalculator = new PermitFeeRecalculator(jdbcTemplate);
+  }
+
+  /** What LEXIS.SET_FIL_CALULATED_VALUES did for the permit. */
+  public void recalculatePermitFees(Long permitNumber) {
+    feeRecalculator.recalculate(permitNumber);
   }
 
   /** Permit numbers linked to any of the applications, ordinarily or as their OIC application. */
@@ -508,17 +515,9 @@ public class ApplicationDetailsRpcRepository extends OracleRepositorySupport {
         this::mapScaleMutationRow);
   }
 
-  public boolean updateScaleDetail(ScaleMutationRecord record) {
-    if (record == null || trim(record.scaleDetailId()) == null) {
-      return false;
-    }
-    executeProcedureRequired(UPDATE_SCALE, cs -> bindScaleUpdate(cs, record));
-    return true;
-  }
-
   /**
-   * UPDATE_SCALE without its full-permit fee recalc. The save must end with {@link
-   * #updateScaleDetail} on the permit's last row. False when the row is gone.
+   * UPDATE_SCALE without its fee recalc; the save then recalculates the permit once. False when the
+   * row is gone.
    */
   public boolean updateScaleDetailWithoutFeeRecalc(ScaleMutationRecord record) {
     Long scaleDetailId = record == null ? null : parsePositiveLong(record.scaleDetailId());
@@ -1342,12 +1341,6 @@ public class ApplicationDetailsRpcRepository extends OracleRepositorySupport {
     setStringOrNull(cs, index++, record.gradeCode());
     setLongOrNull(cs, index++, positiveOrNull(record.exportPermitDetailNumber()));
     setDoubleOrNull(cs, index, record.exemptionOverrideRate());
-  }
-
-  private void bindScaleUpdate(CallableStatement cs, ScaleMutationRecord record)
-      throws SQLException {
-    setLongOrNull(cs, 1, parsePositiveLong(record.scaleDetailId()));
-    bindScaleUpdateValues(cs, 2, record);
   }
 
   /** UPDATE_SCALE's values after the scale ID, from the permit number to the update timestamp. */

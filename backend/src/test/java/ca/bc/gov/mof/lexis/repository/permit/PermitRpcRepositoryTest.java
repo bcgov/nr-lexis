@@ -503,9 +503,27 @@ class PermitRpcRepositoryTest {
   }
 
   @Test
-  void boicScaleInsertShouldBindAndVerifyTheExactPackageKey() throws Exception {
-    stubCursorProcedure("{ call LEXIS_GROUP_9.INSERT_SCALE_DETAIL(?,?,?,?,?,?,?,?,?,?,?,?,?) }", 13);
-    when(resultSet.next()).thenReturn(true, false, true, false);
+  @SuppressWarnings("unchecked")
+  void boicScaleInsertShouldWriteTheRowRecalculateThePermitOnceAndVerifyTheExactPackageKey()
+      throws Exception {
+    PreparedStatement insert = mock(PreparedStatement.class);
+    when(jdbcTemplate.queryForObject(ScaleDetailWriteQueries.NEXT_SCALE_DETAIL_ID, Long.class))
+        .thenReturn(103L);
+    when(jdbcTemplate.update(
+            eq(ScaleDetailWriteQueries.INSERT_SCALE_ROW), any(PreparedStatementSetter.class)))
+        .thenAnswer(
+            invocation -> {
+              ((PreparedStatementSetter) invocation.getArgument(1)).setValues(insert);
+              return 1;
+            });
+    stubFeeRecalculation();
+    when(jdbcTemplate.query(
+            eq(ScaleDetailWriteQueries.SCALE_ROW_BY_ID),
+            any(PreparedStatementSetter.class),
+            any(RowMapper.class)))
+        .thenAnswer(
+            invocation ->
+                List.of(((RowMapper<?>) invocation.getArgument(2)).mapRow(resultSet, 0)));
     when(resultSet.getString(anyString())).thenReturn(null);
     when(resultSet.getLong(anyString())).thenReturn(0L);
     when(resultSet.getString("EXPORT_SCALE_DETAIL_ID")).thenReturn("103");
@@ -519,7 +537,121 @@ class PermitRpcRepositoryTest {
 
     assertThat(repository.insertBoicScaleDetail(record)).isPresent();
     assertThat(repository.insertBoicScaleDetail(record)).isEmpty();
-    verify(callableStatement, org.mockito.Mockito.times(2)).setString(8, "PKG-903  ");
+
+    // INSERT_SCALE_DETAIL's binds, with the sequence ID first as text.
+    verify(insert, org.mockito.Mockito.times(2)).setString(1, "103");
+    verify(insert, org.mockito.Mockito.times(2)).setString(2, "TM3");
+    verify(insert, org.mockito.Mockito.times(2)).setLong(3, 7L);
+    verify(insert, org.mockito.Mockito.times(2)).setDouble(4, 12.5d);
+    verify(insert, org.mockito.Mockito.times(2)).setString(5, "idir\\jsmith");
+    verify(insert, org.mockito.Mockito.times(2)).setNull(7, Types.VARCHAR);
+    verify(insert, org.mockito.Mockito.times(2)).setNull(8, Types.TIMESTAMP);
+    verify(insert, org.mockito.Mockito.times(2)).setString(9, "PKG-903  ");
+    verify(insert, org.mockito.Mockito.times(2)).setLong(12, 7000123L);
+    verify(insert, org.mockito.Mockito.times(2)).setNull(13, Types.NUMERIC);
+    verify(insert, org.mockito.Mockito.times(2)).setNull(14, Types.NUMERIC);
+    var order = inOrder(jdbcTemplate);
+    order.verify(jdbcTemplate)
+        .update(eq(ScaleDetailWriteQueries.INSERT_SCALE_ROW), any(PreparedStatementSetter.class));
+    order.verify(jdbcTemplate)
+        .query(
+            eq(PermitFeeRecalculator.RECALCULATION_SQL),
+            any(PreparedStatementSetter.class),
+            any(RowMapper.class));
+    order.verify(jdbcTemplate)
+        .query(
+            eq(ScaleDetailWriteQueries.SCALE_ROW_BY_ID),
+            any(PreparedStatementSetter.class),
+            any(RowMapper.class));
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void permitUpdateWithTheTwoElevenDateShouldRecalculateFeesInTheAppWhenTheProcedureWould()
+      throws Exception {
+    stubPermitUpdateProcedure();
+    PreparedStatement condition = mock(PreparedStatement.class);
+    when(jdbcTemplate.query(
+            eq(PermitRpcRepository.PERMIT_FEES_NEED_RECALCULATION),
+            any(PreparedStatementSetter.class),
+            any(org.springframework.jdbc.core.ResultSetExtractor.class)))
+        .thenAnswer(
+            invocation -> {
+              ((PreparedStatementSetter) invocation.getArgument(1)).setValues(condition);
+              return 1;
+            });
+    stubFeeRecalculation();
+    PermitRpcRepository repository = new PermitRpcRepository(jdbcTemplate);
+
+    assertThat(
+            repository.updatePermitDetail(
+                permitUpdateRow(), "idir\\jsmith", LocalDate.of(2024, 6, 27)))
+        .isTrue();
+
+    // The procedure gets no 2-11 date, so it skips its own recalc.
+    verify(callableStatement).setNull(38, Types.TIMESTAMP);
+    Timestamp applicationDate = Timestamp.valueOf(LocalDate.of(2026, 4, 2).atStartOfDay());
+    Timestamp twoElevenDate = Timestamp.valueOf(LocalDate.of(2024, 6, 27).atStartOfDay());
+    verify(condition).setDouble(1, 12.5d);
+    verify(condition).setTimestamp(2, applicationDate);
+    verify(condition).setTimestamp(3, twoElevenDate);
+    verify(condition).setDouble(4, 1.5d);
+    verify(condition).setString(7, "US");
+    verify(condition).setLong(10, 7000123L);
+    var order = inOrder(jdbcTemplate);
+    order.verify(jdbcTemplate)
+        .query(
+            eq(PermitRpcRepository.PERMIT_FEES_NEED_RECALCULATION),
+            any(PreparedStatementSetter.class),
+            any(org.springframework.jdbc.core.ResultSetExtractor.class));
+    order.verify(jdbcTemplate).execute(anyString(), any(CallableStatementCallback.class));
+    order.verify(jdbcTemplate)
+        .query(
+            eq(PermitFeeRecalculator.RECALCULATION_SQL),
+            any(PreparedStatementSetter.class),
+            any(RowMapper.class));
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void permitUpdateShouldNotRecalculateFeesWhenTheProcedureWouldNot() throws Exception {
+    stubPermitUpdateProcedure();
+    when(jdbcTemplate.query(
+            eq(PermitRpcRepository.PERMIT_FEES_NEED_RECALCULATION),
+            any(PreparedStatementSetter.class),
+            any(org.springframework.jdbc.core.ResultSetExtractor.class)))
+        .thenReturn(0);
+    PermitRpcRepository repository = new PermitRpcRepository(jdbcTemplate);
+
+    assertThat(
+            repository.updatePermitDetail(
+                permitUpdateRow(), "idir\\jsmith", LocalDate.of(2024, 6, 27)))
+        .isTrue();
+
+    verify(callableStatement).setNull(38, Types.TIMESTAMP);
+    verify(jdbcTemplate, never())
+        .query(
+            eq(PermitFeeRecalculator.RECALCULATION_SQL),
+            any(PreparedStatementSetter.class),
+            any(RowMapper.class));
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void permitUpdateWithoutTheTwoElevenDateShouldNeitherCheckNorRecalculateFees() throws Exception {
+    stubPermitUpdateProcedure();
+    PermitRpcRepository repository = new PermitRpcRepository(jdbcTemplate);
+
+    assertThat(repository.updatePermitDetail(permitUpdateRow(), "idir\\jsmith", null)).isTrue();
+
+    verify(callableStatement).setNull(38, Types.TIMESTAMP);
+    verify(jdbcTemplate, never())
+        .query(anyString(), any(PreparedStatementSetter.class), any(RowMapper.class));
+    verify(jdbcTemplate, never())
+        .query(
+            anyString(),
+            any(PreparedStatementSetter.class),
+            any(org.springframework.jdbc.core.ResultSetExtractor.class));
   }
 
   @Test
@@ -1571,6 +1703,40 @@ class PermitRpcRepositoryTest {
             () -> repository.findGbmsInvoiceHistoryRequired(null, 7000123L, true))
         .isInstanceOf(DataAccessResourceFailureException.class)
         .hasMessage("Read-only history unavailable");
+  }
+
+  @SuppressWarnings("unchecked")
+  private void stubFeeRecalculation() {
+    when(jdbcTemplate.query(
+            eq(PermitFeeRecalculator.RECALCULATION_SQL),
+            any(PreparedStatementSetter.class),
+            any(RowMapper.class)))
+        .thenReturn(
+            List.of(
+                new PermitFeeRecalculator.FeeRow(
+                    "PERMIT", "7000123", null, null, null, null, BigDecimal.ZERO, null,
+                    "idir\\jsmith", Timestamp.valueOf("2026-01-01 10:00:00"), null)));
+  }
+
+  @SuppressWarnings("unchecked")
+  private void stubPermitUpdateProcedure() {
+    when(jdbcTemplate.execute(
+            eq(
+                "{ call LEXIS_GROUP_9.UPDATE_PERMIT_DETAIL(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) }"),
+            any(CallableStatementCallback.class)))
+        .thenAnswer(
+            invocation ->
+                ((CallableStatementCallback<?>) invocation.getArgument(1))
+                    .doInCallableStatement(callableStatement));
+  }
+
+  private static PermitMutationRow permitUpdateRow() {
+    return new PermitMutationRow(
+        7000123L, "Destination", "Transport", LocalDate.of(2026, 4, 1), "Other port",
+        LocalDate.of(2026, 4, 2), LocalDate.of(2026, 4, 3), null, "R-1",
+        LocalDate.of(2026, 12, 31), 12.5d, 10L, 4L, "FED-1", "Remarks", "idir\\old",
+        Timestamp.valueOf("2026-01-01 10:00:00"), "TR", "W", "00000001", "01", "00000002",
+        "02", "EX-700", 1835L, "VA", "ACT", "S", "US", 1.5d, "Override", 99L, 100L, 20.5d, "T");
   }
 
   @SuppressWarnings({"rawtypes", "unchecked"})

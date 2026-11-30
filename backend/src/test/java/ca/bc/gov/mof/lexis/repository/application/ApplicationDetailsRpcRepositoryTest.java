@@ -763,15 +763,9 @@ class ApplicationDetailsRpcRepositoryTest {
 
   @Test
   @SuppressWarnings("unchecked")
-  void scaleUpdateWithoutFeeRecalcShouldBindTheValuesUpdateScaleBinds() throws Exception {
+  void scaleUpdateWithoutFeeRecalcShouldBindTheValuesUpdateScaleBound() throws Exception {
     JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
-    CallableStatement callableStatement = mock(CallableStatement.class);
     PreparedStatement preparedStatement = mock(PreparedStatement.class);
-    when(jdbcTemplate.execute(any(String.class), any(CallableStatementCallback.class)))
-        .thenAnswer(
-            invocation ->
-                ((CallableStatementCallback<?>) invocation.getArgument(1))
-                    .doInCallableStatement(callableStatement));
     when(jdbcTemplate.update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, "55")).thenReturn(1);
     when(jdbcTemplate.update(
             eq(ScaleDetailWriteQueries.UPDATE_SCALE_ROW), any(PreparedStatementSetter.class)))
@@ -787,26 +781,21 @@ class ApplicationDetailsRpcRepositoryTest {
             "idir\\old", entryTimestamp, "idir\\jsmith");
     ApplicationDetailsRpcRepository repository = new ApplicationDetailsRpcRepository(jdbcTemplate);
 
-    assertThat(repository.updateScaleDetail(record)).isTrue();
     assertThat(repository.updateScaleDetailWithoutFeeRecalc(record)).isTrue();
 
-    // UPDATE_SCALE binds the ID first; the direct update binds it last.
-    verify(callableStatement).setLong(1, 55L);
+    // UPDATE_SCALE's values in its order after the ID; the ID is bound last, as text.
+    verify(preparedStatement).setLong(1, 7000123L);
+    verify(preparedStatement).setString(2, "TM001");
+    verify(preparedStatement).setLong(3, 10L);
+    verify(preparedStatement).setDouble(4, 12.5d);
+    verify(preparedStatement).setString(5, "PKG-904  ");
+    verify(preparedStatement).setString(6, "FI");
+    verify(preparedStatement).setString(7, "1");
+    verify(preparedStatement).setString(8, "idir\\old");
+    verify(preparedStatement).setTimestamp(9, Timestamp.from(entryTimestamp));
+    verify(preparedStatement).setString(10, "idir\\jsmith");
+    verify(preparedStatement).setTimestamp(eq(11), any(Timestamp.class));
     verify(preparedStatement).setString(12, "55");
-    for (PreparedStatement statement : List.of(callableStatement, preparedStatement)) {
-      int offset = statement == callableStatement ? 1 : 0;
-      verify(statement).setLong(1 + offset, 7000123L);
-      verify(statement).setString(2 + offset, "TM001");
-      verify(statement).setLong(3 + offset, 10L);
-      verify(statement).setDouble(4 + offset, 12.5d);
-      verify(statement).setString(5 + offset, "PKG-904  ");
-      verify(statement).setString(6 + offset, "FI");
-      verify(statement).setString(7 + offset, "1");
-      verify(statement).setString(8 + offset, "idir\\old");
-      verify(statement).setTimestamp(9 + offset, Timestamp.from(entryTimestamp));
-      verify(statement).setString(10 + offset, "idir\\jsmith");
-      verify(statement).setTimestamp(eq(11 + offset), any(Timestamp.class));
-    }
     var order = inOrder(jdbcTemplate);
     order.verify(jdbcTemplate).update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, "55");
     order.verify(jdbcTemplate)
@@ -833,23 +822,6 @@ class ApplicationDetailsRpcRepositoryTest {
     FailingApplicationDetailsRpcRepository repository =
         new FailingApplicationDetailsRpcRepository();
 
-    assertOracleFailure(
-        () ->
-            repository.updateScaleDetail(
-                new ApplicationDetailsRpcRepository.ScaleMutationRecord(
-                    "55",
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null)));
     assertOracleFailure(() -> repository.deleteScaleById("55", "idir\\jsmith"));
     assertOracleFailure(() -> repository.deletePackageById("PKG-1", "idir\\jsmith"));
     assertOracleFailure(() -> repository.deleteApplicationFile(10L));
