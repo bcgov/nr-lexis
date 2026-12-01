@@ -2545,6 +2545,13 @@ public class OraclePermitDetailsRpcService implements PermitDetailsRpcService {
       }
     }
 
+    BigDecimal netAddedVolume = addedVolume;
+    Optional<String> balanceError =
+        balanceRemaining.flatMap(remaining -> addedScalesBalanceError(remaining, netAddedVolume));
+    if (balanceError.isPresent()) {
+      return failurePersistenceResponse(List.of(balanceError.get()), permitNumber);
+    }
+
     // Written after the removals above, once every included row is known.
     boolean recalcFeesAfterEveryRow = recalcFeesAfterEveryRow(permitNumber, includedScales);
     for (int index = 0; index < includedScales.size(); index++) {
@@ -2555,13 +2562,6 @@ public class OraclePermitDetailsRpcService implements PermitDetailsRpcService {
           recalcFeesAfterEveryRow || index == includedScales.size() - 1)) {
         return failurePersistenceResponse(List.of("Unable to update scale detail."), permitNumber);
       }
-    }
-
-    BigDecimal netAddedVolume = addedVolume;
-    Optional<String> balanceError =
-        balanceRemaining.flatMap(remaining -> addedScalesBalanceError(remaining, netAddedVolume));
-    if (balanceError.isPresent()) {
-      return failurePersistenceResponse(List.of(balanceError.get()), permitNumber);
     }
 
     if (!updatePermitTotals(permitNumber, userId)) {
