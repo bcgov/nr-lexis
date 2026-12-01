@@ -5037,7 +5037,6 @@ class OraclePermitDetailsRpcServiceTest {
   void updateScaleSelectionShouldRollBackScalesBeyondTheExemptionBalance() {
     stubScaleSelection();
     stubExemptionBalanceRemaining("EX-700", 1.5d);
-    stubScaleAttachWrites();
     RecordingTransactionManager transactionManager = new RecordingTransactionManager();
 
     PermitPersistenceRpcResponseDto result =
@@ -5050,6 +5049,7 @@ class OraclePermitDetailsRpcServiceTest {
             "The added scales total 2.0 m³, but the exemption has 1.5 m³ remaining.");
     assertThat(transactionManager.commits).isZero();
     assertThat(transactionManager.rollbacks).isEqualTo(1);
+    verifyNoScaleWrites();
     verify(repository, never()).updatePermitDetail(any(), any(), any());
   }
 
