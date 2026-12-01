@@ -57,8 +57,14 @@ class ScheduledWorkflowDefaultsTest {
         .contains("permissions:\n      issues: write\n      pull-requests: write")
         .doesNotContain("contents: write");
     assertThat(zapJob)
-        .contains("allow_issue_writing: false")
-        .doesNotContain("issues: write", "issue_title:", "secrets.GITHUB_TOKEN");
+        .contains("uses: bcgov/actions/scan-url@")
+        .contains("permissions:\n      contents: read\n      security-events: write")
+        .doesNotContain(
+            "zaproxy/action-",
+            "allow_issue_writing: true",
+            "issues: write",
+            "issue_title:",
+            "secrets.GITHUB_TOKEN");
     assertThat(workflow)
         .doesNotContain("schema-spy:", ".schema-spy.yml@", "pages: write");
   }
