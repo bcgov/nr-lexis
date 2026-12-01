@@ -4502,44 +4502,26 @@ public class OraclePermitDetailsRpcService implements PermitDetailsRpcService {
   }
 
   /**
-   * SET_FIL_CALULATED_VALUES refreshes only one row per timber mark, species, grade and package.
-   * When rows on the permit after this save share that key, a single final recalc would leave the
-   * others stale, so the save keeps legacy's recalc after every row. Read after the save's removals.
+   * SET_FIL_CALULATED_VALUES refreshes only one row per timber mark, species, grade and package,
+   * and its plan picks which. When rows on the permit after this save share that key, the save
+   * keeps legacy's recalc after every row, even for one row. Read after the save's removals.
    */
   private boolean recalcFeesAfterEveryRow(Long permitNumber, List<ScaleMutationRow> attachingScales) {
-    if (attachingScales.size() < 2) {
+    if (attachingScales.isEmpty()) {
       return false;
     }
-    Map<String, FeeRecalcKey> keyByScaleId = new HashMap<>();
-    for (ScaleFeeKeyRow row : repository.findScaleFeeKeysByPermitNumber(permitNumber)) {
-      keyByScaleId.put(
-          trimToNull(row.scaleDetailId()),
-          FeeRecalcKey.of(
-              row.timberMark(), row.exportSpeciesCode(), row.exportGradeCode(), row.packageNumber()));
-    }
+    List<ScaleFeeKeyRow> feeKeys =
+        new ArrayList<>(repository.findScaleFeeKeysByPermitNumber(permitNumber));
     for (ScaleMutationRow scale : attachingScales) {
-      keyByScaleId.put(
-          trimToNull(scale.scaleDetailId()),
-          FeeRecalcKey.of(
+      feeKeys.add(
+          new ScaleFeeKeyRow(
+              scale.scaleDetailId(),
               scale.timberMark(),
               scale.exportSpeciesCode(),
               scale.exportGradeCode(),
               scale.packageNumber()));
     }
-    return new HashSet<>(keyByScaleId.values()).size() < keyByScaleId.size();
-  }
-
-  /** Trimmed, so keys Oracle compares as different can only match here, never the reverse. */
-  private record FeeRecalcKey(
-      String timberMark, String speciesCode, String gradeCode, String packageNumber) {
-    static FeeRecalcKey of(
-        String timberMark, String speciesCode, String gradeCode, String packageNumber) {
-      return new FeeRecalcKey(
-          trimToNull(timberMark),
-          trimToNull(speciesCode),
-          trimToNull(gradeCode),
-          trimToNull(packageNumber));
-    }
+    return PermitRpcRepository.sharesFeeKey(feeKeys);
   }
 
   private static ScaleMutationRecord scalePermitAssignment(

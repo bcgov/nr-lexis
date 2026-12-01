@@ -8423,6 +8423,27 @@ class OraclePermitDetailsRpcServiceTest {
   }
 
   @Test
+  void updateScaleSelectionShouldKeepUpdateScaleForOneRowThatSharesAFeeKeyOnThePermit() {
+    permitTotalsUpdateSucceeds();
+    when(repository.findPermitMutationByPermitNumber(7000123L))
+        .thenReturn(Optional.of(permitMutationRow()));
+    when(repository.findPackagesByExemptionNumberRequired("EX-700"))
+        .thenReturn(List.of(new PackageCandidateRow(1000456L, "PKG-903")));
+    ScaleMutationRow attaching =
+        scaleMutation("101", 1000456L, "PKG-903", null, Timestamp.valueOf("2026-01-01 10:00:00"));
+    when(repository.findScaleMutationById("101")).thenReturn(Optional.of(attaching));
+    when(repository.findScaleFeeKeysByPermitNumber(7000123L))
+        .thenReturn(List.of(feeKeyOf(sameFeeKeyAs(attaching, "900"))));
+    stubFeeRecalcAfterEveryRowWrites();
+
+    var result =
+        service.updateScaleSelection(7000123L, List.of("101"), List.of(), "idir\\jsmith");
+
+    assertThat(result.success()).isTrue();
+    verifyFeeRecalcAfterEveryRow(7000123L, "101");
+  }
+
+  @Test
   void updateScaleSelectionShouldNotCountAReincludedOrRemovedRowAsAFeeKeyCollision() {
     stubScaleSelection();
     Timestamp entryTimestamp = Timestamp.valueOf("2026-01-01 10:00:00");
