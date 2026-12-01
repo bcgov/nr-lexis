@@ -128,6 +128,31 @@ describe('ConfirmationModal', () => {
     expect(screen.queryByText('database unavailable')).not.toBeInTheDocument()
   })
 
+  it('names a busy record instead of the raw request failure', async () => {
+    const user = userEvent.setup()
+    const busy = Object.assign(new Error('Request failed with status code 503'), {
+      response: { status: 503, data: { code: 'RECORD_BUSY' } },
+    })
+
+    render(
+      <ConfirmationModal
+        open
+        title="Remove associated application?"
+        onConfirm={() => Promise.reject(busy)}
+        onClose={vi.fn()}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+
+    expect(
+      await screen.findByText(
+        'An earlier change to this record is still saving. Wait a few minutes, then try again.',
+      ),
+    ).toBeVisible()
+    expect(screen.queryByText('Request failed with status code 503')).not.toBeInTheDocument()
+  })
+
   it('stays open without a failure when the confirmation returns false', async () => {
     const user = userEvent.setup()
     const onConfirm = vi.fn().mockResolvedValue(false)

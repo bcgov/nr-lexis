@@ -164,6 +164,9 @@ changes?** Select **Keep editing** to stay.
 > **If someone else changed the record first**, LEXIS tells you the record
 > was updated and your changes were not saved. Select **Refresh** to load the
 > latest version, then make your change again.
+>
+> **If an earlier change to the record is still saving**, LEXIS tells you and
+> your change is not saved. Wait a few minutes, then try again.
 
 ## Adding documents to a record
 

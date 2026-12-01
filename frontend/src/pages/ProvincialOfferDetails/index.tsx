@@ -70,6 +70,7 @@ import { displayNumericDate, displayValueText } from '@/utils/display-value'
 import { requiredLabel } from '@/utils/required-label'
 import { displayVolume, formatVolumeInput } from '@/utils/volume'
 import RequiredFieldsLegend from '@/components/RequiredFieldsLegend'
+import { saveFailureMessage } from '@/utils/http-error'
 
 type ProvincialOfferDetailField = keyof ProvincialOfferUpdateSubmission & string
 
@@ -550,7 +551,10 @@ const ProvincialOfferDetailsPage = () => {
       console.error(error)
       setEditError({
         title: OFFER_NOT_SAVED_TITLE,
-        message: 'Offer update failed. Please review the form and try again.',
+        message: saveFailureMessage(
+          error,
+          'Offer update failed. Please review the form and try again.',
+        ),
       })
       return false
     } finally {

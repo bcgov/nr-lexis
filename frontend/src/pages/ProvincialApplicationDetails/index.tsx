@@ -175,6 +175,7 @@ import { disapprovalResult } from '@/pages/ProvincialReview/review-results'
 import { withoutActionError, type ActionResult } from '@/utils/action-result'
 import { fieldErrorText } from '@/utils/field-error'
 import { focusFirstInvalidFieldAfterRender } from '@/utils/focus'
+import { saveFailureMessage } from '@/utils/http-error'
 import { requiredLabel } from '@/utils/required-label'
 import {
   displayTableValue,
@@ -2964,8 +2965,11 @@ const ProvincialApplicationDetailsPage = () => {
         setEditingRemarkId(null)
         setActionResult({ kind: 'success', title: 'Remark saved.', message: '', source: 'remarks' })
         return true
-      } catch {
-        setActionResult({ kind: 'error', message: 'Unable to save application remark.' })
+      } catch (error) {
+        setActionResult({
+          kind: 'error',
+          message: saveFailureMessage(error, 'Unable to save application remark.'),
+        })
         return false
       } finally {
         setIsSavingRemark(false)
@@ -3333,8 +3337,11 @@ const ProvincialApplicationDetailsPage = () => {
           ...(editingSection && editingSection !== 'review' && { source: editingSection }),
         })
         return true
-      } catch {
-        setActionResult({ kind: 'error', message: 'Unable to save application summary.' })
+      } catch (error) {
+        setActionResult({
+          kind: 'error',
+          message: saveFailureMessage(error, 'Unable to save application summary.'),
+        })
         return false
       } finally {
         setIsSavingSummary(false)
@@ -3528,8 +3535,11 @@ const ProvincialApplicationDetailsPage = () => {
         source: 'review',
       })
       return 'saved'
-    } catch {
-      setActionResult({ kind: 'error', message: 'Unable to approve application.' })
+    } catch (error) {
+      setActionResult({
+        kind: 'error',
+        message: saveFailureMessage(error, 'Unable to approve application.'),
+      })
       return 'failed'
     } finally {
       setIsSubmittingReviewAction(false)

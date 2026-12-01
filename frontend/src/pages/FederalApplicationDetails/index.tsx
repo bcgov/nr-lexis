@@ -74,6 +74,7 @@ import { requiredFieldError } from '@/pages/shared/create-form-utils'
 import { allowedFederalStatusTransitions, type FederalStatusTransition } from './status-transitions'
 import RequiredFieldsLegend from '@/components/RequiredFieldsLegend'
 import { displayVolume } from '@/utils/volume'
+import { saveFailureMessage } from '@/utils/http-error'
 
 type FederalApplicationScaleRow = ApplicationPackageScaleRow & {
   packageNumber: string
@@ -432,7 +433,10 @@ const FederalApplicationDetailsPage = () => {
       return true
     } catch (error) {
       console.error(error)
-      setActionResult({ kind: 'error', message: 'Unable to update federal application status.' })
+      setActionResult({
+        kind: 'error',
+        message: saveFailureMessage(error, 'Unable to update federal application status.'),
+      })
       return false
     } finally {
       setIsSavingStatus(false)
@@ -519,7 +523,10 @@ const FederalApplicationDetailsPage = () => {
       return true
     } catch (error) {
       console.error(error)
-      setActionResult({ kind: 'error', message: 'Unable to save federal application remark.' })
+      setActionResult({
+        kind: 'error',
+        message: saveFailureMessage(error, 'Unable to save federal application remark.'),
+      })
       return false
     } finally {
       setIsSavingRemark(false)
