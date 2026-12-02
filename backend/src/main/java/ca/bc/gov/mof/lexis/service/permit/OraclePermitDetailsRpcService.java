@@ -4515,7 +4515,7 @@ public class OraclePermitDetailsRpcService implements PermitDetailsRpcService {
     for (ScaleMutationRow scale : attachingScales) {
       feeKeys.add(
           new ScaleFeeKeyRow(
-              scale.scaleDetailId(),
+              PermitRpcRepository.scaleDetailWriteKey(scale.scaleDetailId()),
               scale.timberMark(),
               scale.exportSpeciesCode(),
               scale.exportGradeCode(),

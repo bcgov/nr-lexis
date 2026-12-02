@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -118,6 +119,67 @@ class PermitFeeRecalculatorTest {
   }
 
   @Test
+  void recalculateShouldFailLikeTheProcedureWhenAFixedRateLineIsGone() {
+    stubRows(mock(PreparedStatement.class), twoLinesOneFixedRate());
+    stubBatch(PermitFeeRecalculator.UPDATE_SCALE_FEES, mock(PreparedStatement.class), new int[] {1, 0});
+
+    assertThatThrownBy(() -> recalculator.recalculate(7000123L))
+        .isInstanceOf(DataRetrievalFailureException.class)
+        .hasMessageContaining("56");
+    verify(jdbcTemplate, never())
+        .update(eq(PermitFeeRecalculator.UPDATE_PERMIT_TOTAL_FEE), any(PreparedStatementSetter.class));
+  }
+
+  @Test
+  void recalculateShouldWriteTheTotalsLikeTheProcedureWhenAnOrdinaryLineIsGone() {
+    stubRows(mock(PreparedStatement.class), twoLinesOneFixedRate());
+    stubBatch(PermitFeeRecalculator.UPDATE_SCALE_FEES, mock(PreparedStatement.class), new int[] {0, 1});
+    stubBatch(PermitFeeRecalculator.UPDATE_SCALE_OVERRIDE_RATE, mock(PreparedStatement.class));
+
+    recalculator.recalculate(7000123L);
+
+    verify(jdbcTemplate)
+        .update(eq(PermitFeeRecalculator.UPDATE_PERMIT_TOTAL_FEE), any(PreparedStatementSetter.class));
+  }
+
+  @Test
+  void recalculateShouldWritePackagesInPackageOrderLikeTheProcedure() throws Exception {
+    stubRows(
+        mock(PreparedStatement.class),
+        List.of(
+            new FeeRow(
+                "PACKAGE", "PKG-B", null, null, null, null, BigDecimal.ONE, null,
+                "idir\\jsmith", PERMIT_STAMP, null),
+            new FeeRow(
+                "PACKAGE", "PKG-A", null, null, null, null, BigDecimal.TEN, null,
+                "idir\\jsmith", PERMIT_STAMP, null),
+            new FeeRow(
+                "PERMIT", "7000123", null, null, null, null, new BigDecimal("11"), null,
+                "idir\\jsmith", PERMIT_STAMP, null)));
+    PreparedStatement pkg = mock(PreparedStatement.class);
+    stubBatch(PermitFeeRecalculator.UPDATE_PACKAGE_FEE, pkg);
+
+    recalculator.recalculate(7000123L);
+
+    var order = inOrder(pkg);
+    order.verify(pkg).setString(4, "PKG-A");
+    order.verify(pkg).setString(4, "PKG-B");
+  }
+
+  private static List<FeeRow> twoLinesOneFixedRate() {
+    return List.of(
+        new FeeRow(
+            "LINE", "55", BigDecimal.ONE, null, null, null, BigDecimal.ONE, null,
+            "idir\\jsmith", PERMIT_STAMP, null),
+        new FeeRow(
+            "LINE", "56", new BigDecimal("2.50"), null, null, null, new BigDecimal("25"),
+            new BigDecimal("2.50"), "idir\\jsmith", PERMIT_STAMP, null),
+        new FeeRow(
+            "PERMIT", "7000123", null, null, null, null, new BigDecimal("26"), null,
+            "idir\\jsmith", PERMIT_STAMP, null));
+  }
+
+  @Test
   void recalculateShouldWriteOnlyThePermitTotalWhenNoLineIsRecalculated() {
     stubRows(
         mock(PreparedStatement.class),
@@ -174,8 +236,13 @@ class PermitFeeRecalculatorTest {
             });
   }
 
-  @SuppressWarnings("unchecked")
   private void stubBatch(String sql, PreparedStatement statement) {
+    stubBatch(sql, statement, null);
+  }
+
+  /** One batch, as Spring returns it for a batch size of the whole list; 1 per row by default. */
+  @SuppressWarnings("unchecked")
+  private void stubBatch(String sql, PreparedStatement statement, int[] updatedRows) {
     when(jdbcTemplate.batchUpdate(
             eq(sql), any(Collection.class), anyInt(), any(ParameterizedPreparedStatementSetter.class)))
         .thenAnswer(
@@ -185,7 +252,9 @@ class PermitFeeRecalculatorTest {
               for (FeeRow row : rows) {
                 setter.setValues(statement, row);
               }
-              return new int[][] {};
+              return new int[][] {
+                updatedRows != null ? updatedRows : rows.stream().mapToInt(row -> 1).toArray()
+              };
             });
   }
 

@@ -9,6 +9,7 @@ import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.sql.Types;
+import java.util.Comparator;
 import java.util.List;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -115,7 +116,14 @@ public final class PermitFeeRecalculator {
             });
 
     List<FeeRow> lines = rows.stream().filter(row -> KIND_LINE.equals(row.kind())).toList();
-    List<FeeRow> packages = rows.stream().filter(row -> KIND_PACKAGE.equals(row.kind())).toList();
+    // In package order, as the procedure's cursor wrote them, so concurrent saves lock alike.
+    List<FeeRow> packages =
+        rows.stream()
+            .filter(row -> KIND_PACKAGE.equals(row.kind()))
+            .sorted(
+                Comparator.comparing(
+                    FeeRow::itemKey, Comparator.nullsFirst(Comparator.naturalOrder())))
+            .toList();
     FeeRow permit =
         rows.stream()
             .filter(row -> KIND_PERMIT.equals(row.kind()))
@@ -126,20 +134,22 @@ public final class PermitFeeRecalculator {
                         "Permit " + permitNumber + " returned no fee total."));
 
     if (!lines.isEmpty()) {
-      jdbcTemplate.batchUpdate(
-          UPDATE_SCALE_FEES,
-          lines,
-          lines.size(),
-          (ps, line) -> {
-            setDecimal(ps, 1, line.amv());
-            setDecimal(ps, 2, line.ewb());
-            setDecimal(ps, 3, line.fil());
-            setDecimal(ps, 4, line.mf());
-            setDecimal(ps, 5, line.fee());
-            ps.setString(6, line.updateUserId());
-            ps.setTimestamp(7, line.updateTimestamp());
-            ps.setString(8, line.itemKey());
-          });
+      int[][] updatedRows =
+          jdbcTemplate.batchUpdate(
+              UPDATE_SCALE_FEES,
+              lines,
+              lines.size(),
+              (ps, line) -> {
+                setDecimal(ps, 1, line.amv());
+                setDecimal(ps, 2, line.ewb());
+                setDecimal(ps, 3, line.fil());
+                setDecimal(ps, 4, line.mf());
+                setDecimal(ps, 5, line.fee());
+                ps.setString(6, line.updateUserId());
+                ps.setTimestamp(7, line.updateTimestamp());
+                ps.setString(8, line.itemKey());
+              });
+      failIfAFixedRateLineIsGone(lines, updatedRows);
     }
     List<FeeRow> fixedRateLines = lines.stream().filter(line -> line.overrideRate() != null).toList();
     if (!fixedRateLines.isEmpty()) {
@@ -171,6 +181,23 @@ public final class PermitFeeRecalculator {
           setDecimal(ps, 1, permit.fee());
           ps.setLong(2, permitNumber);
         });
+  }
+
+  /**
+   * The procedure re-read each fixed-rate line before writing it, so a line deleted mid-save failed
+   * the save (NO_DATA_FOUND). It updated any other missing line silently.
+   */
+  private static void failIfAFixedRateLineIsGone(List<FeeRow> lines, int[][] updatedRows) {
+    int index = 0;
+    for (int[] batch : updatedRows) {
+      for (int updated : batch) {
+        FeeRow line = lines.get(index++);
+        if (updated == 0 && line.overrideRate() != null) {
+          throw new DataRetrievalFailureException(
+              "Scale detail " + line.itemKey() + " was not found for its fee recalculation.");
+        }
+      }
+    }
   }
 
   private static void setDecimal(PreparedStatement ps, int index, BigDecimal value)

@@ -513,12 +513,40 @@ class PermitRpcRepositoryTest {
         "103", "TM3", 7L, 12.5d, "PKG-903", "HE", "A", 7000123L,
         "idir\\entry", Timestamp.valueOf("2026-01-01 10:00:00"));
 
-    assertThat(
-            new PermitRpcRepository(jdbcTemplate)
-                .updateScaleDetailWithoutFeeRecalc(record, "idir\\jsmith"))
-        .isFalse();
+    // UPDATE_SCALE raises NO_DATA_FOUND for a missing row, so the save fails the same way.
+    assertThatThrownBy(
+            () ->
+                new PermitRpcRepository(jdbcTemplate)
+                    .updateScaleDetailWithoutFeeRecalc(record, "idir\\jsmith"))
+        .isInstanceOf(DataRetrievalFailureException.class);
     verify(jdbcTemplate, never())
         .update(eq(ScaleDetailWriteQueries.UPDATE_SCALE_ROW), any(PreparedStatementSetter.class));
+  }
+
+  @Test
+  void scaleUpdateWithoutFeeRecalcShouldFailWhenTheRowIsGoneBeforeItsUpdate() {
+    when(jdbcTemplate.update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, "42")).thenReturn(1);
+    when(jdbcTemplate.update(
+            eq(ScaleDetailWriteQueries.UPDATE_SCALE_ROW), any(PreparedStatementSetter.class)))
+        .thenReturn(0);
+    var record = new PermitRpcRepository.ScaleMutationRecord(
+        "00042", "TM3", 7L, 12.5d, "PKG-903", "HE", "A", 7000123L,
+        "idir\\entry", Timestamp.valueOf("2026-01-01 10:00:00"));
+
+    assertThatThrownBy(
+            () ->
+                new PermitRpcRepository(jdbcTemplate)
+                    .updateScaleDetailWithoutFeeRecalc(record, "idir\\jsmith"))
+        .isInstanceOf(DataRetrievalFailureException.class);
+  }
+
+  @Test
+  void scaleDetailWriteKeyShouldBeTheIdTheDirectWriteMatches() {
+    assertThat(PermitRpcRepository.scaleDetailWriteKey("00042")).isEqualTo("42");
+    assertThat(PermitRpcRepository.scaleDetailWriteKey(" 42 ")).isEqualTo("42");
+    assertThat(PermitRpcRepository.scaleDetailWriteKey("4X")).isNull();
+    assertThat(PermitRpcRepository.scaleDetailWriteKey(" ")).isNull();
+    assertThat(PermitRpcRepository.scaleDetailWriteKey(null)).isNull();
   }
 
   @Test
@@ -537,13 +565,7 @@ class PermitRpcRepositoryTest {
               return 1;
             });
     stubFeeRecalculation();
-    when(jdbcTemplate.query(
-            eq(ScaleDetailWriteQueries.SCALE_ROW_BY_ID),
-            any(PreparedStatementSetter.class),
-            any(RowMapper.class)))
-        .thenAnswer(
-            invocation ->
-                List.of(((RowMapper<?>) invocation.getArgument(2)).mapRow(resultSet, 0)));
+    stubScaleRowReadBack("103");
     when(resultSet.getString(anyString())).thenReturn(null);
     when(resultSet.getLong(anyString())).thenReturn(0L);
     when(resultSet.getString("EXPORT_SCALE_DETAIL_ID")).thenReturn("103");
@@ -579,10 +601,30 @@ class PermitRpcRepositoryTest {
             any(PreparedStatementSetter.class),
             any(RowMapper.class));
     order.verify(jdbcTemplate)
-        .query(
-            eq(ScaleDetailWriteQueries.SCALE_ROW_BY_ID),
-            any(PreparedStatementSetter.class),
-            any(RowMapper.class));
+        .query(eq(ScaleDetailWriteQueries.SCALE_ROW_BY_ID), any(RowMapper.class), eq("103"));
+  }
+
+  @Test
+  void boicScaleInsertShouldFailWhenTheInsertedRowCannotBeReadBack() throws Exception {
+    when(jdbcTemplate.queryForObject(ScaleDetailWriteQueries.NEXT_SCALE_DETAIL_ID, Long.class))
+        .thenReturn(103L);
+    stubPermitFeeKeys();
+    when(jdbcTemplate.update(
+            eq(ScaleDetailWriteQueries.INSERT_SCALE_ROW), any(PreparedStatementSetter.class)))
+        .thenReturn(1);
+    stubFeeRecalculation();
+    stubScaleRowReadBack("103");
+    when(resultSet.getString(anyString())).thenReturn(null);
+    when(resultSet.getLong(anyString())).thenReturn(0L);
+    when(resultSet.getString("EXPORT_SCALE_DETAIL_ID")).thenReturn("103");
+    when(resultSet.getString("MF")).thenThrow(new SQLException("read failed"));
+    var record = new PermitRpcRepository.BoicScaleMutationRecord(
+        "TM3", 7L, 12.5d, "PKG-903", "HE", "A", 1000999L, 7000123L, null,
+        "idir\\jsmith", Timestamp.valueOf("2026-01-01 10:00:00"));
+
+    // The procedure path fails the insert on this read, so the direct path must too.
+    assertThatThrownBy(() -> new PermitRpcRepository(jdbcTemplate).insertBoicScaleDetail(record))
+        .isInstanceOf(DataRetrievalFailureException.class);
   }
 
   @Test
@@ -688,7 +730,7 @@ class PermitRpcRepositoryTest {
   }
 
   @Test
-  void sharedFeeKeysShouldCountEachScaleOnceAndCompareTrimmedKeys() {
+  void sharedFeeKeysShouldCountEachScaleOnceAndCompareTrimmedFeeFields() {
     var stored = new PermitRpcRepository.ScaleFeeKeyRow("90", "TM9", "HE", "A", "PKG-903");
 
     assertThat(
@@ -702,6 +744,11 @@ class PermitRpcRepositoryTest {
     assertThat(
             PermitRpcRepository.sharesFeeKey(
                 List.of(stored, new PermitRpcRepository.ScaleFeeKeyRow(" 91", "TM9 ", "HE", "A", "PKG-903  "))))
+        .isTrue();
+    // Oracle's VARCHAR2 key tells '90 ' and '90' apart, so they are two rows sharing a fee key.
+    assertThat(
+            PermitRpcRepository.sharesFeeKey(
+                List.of(stored, new PermitRpcRepository.ScaleFeeKeyRow("90 ", "TM9", "HE", "A", "PKG-903"))))
         .isTrue();
     assertThat(
             PermitRpcRepository.sharesFeeKey(
@@ -1809,6 +1856,15 @@ class PermitRpcRepositoryTest {
     when(jdbcTemplate.query(
             eq(ScaleDetailWriteQueries.SCALE_FEE_KEYS_ON_PERMIT), any(RowMapper.class), eq(7000123L)))
         .thenReturn(List.of(rows));
+  }
+
+  @SuppressWarnings("unchecked")
+  private void stubScaleRowReadBack(String scaleDetailId) {
+    when(jdbcTemplate.query(
+            eq(ScaleDetailWriteQueries.SCALE_ROW_BY_ID), any(RowMapper.class), eq(scaleDetailId)))
+        .thenAnswer(
+            invocation ->
+                List.of(((RowMapper<?>) invocation.getArgument(1)).mapRow(resultSet, 0)));
   }
 
   @SuppressWarnings("unchecked")

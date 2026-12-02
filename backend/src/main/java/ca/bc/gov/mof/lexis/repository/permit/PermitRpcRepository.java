@@ -650,42 +650,56 @@ public class PermitRpcRepository extends OracleRepositorySupport {
   }
 
   /**
-   * UPDATE_SCALE without its fee recalc; the save then recalculates the permit once. False when the
-   * row is gone.
+   * UPDATE_SCALE without its fee recalc; the save then recalculates the permit once. Fails like
+   * UPDATE_SCALE when the row is gone.
    */
   public boolean updateScaleDetailWithoutFeeRecalc(
       ScaleMutationRecord record, String updateUserId) {
     String normalizedUpdateUserId = trim(updateUserId);
-    Long normalizedScaleDetailId = record == null ? null : parseLongOrNull(record.scaleDetailId());
-    if (record == null || normalizedScaleDetailId == null || normalizedUpdateUserId == null) {
+    String scaleDetailIdKey = record == null ? null : scaleDetailWriteKey(record.scaleDetailId());
+    if (scaleDetailIdKey == null || normalizedUpdateUserId == null) {
       return false;
     }
 
     Timestamp now = new Timestamp(System.currentTimeMillis());
-    String scaleDetailIdKey = normalizedScaleDetailId.toString();
-    if (jdbcTemplate.update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, scaleDetailIdKey) != 1) {
-      return false;
+    if (jdbcTemplate.update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, scaleDetailIdKey) != 1
+        || jdbcTemplate.update(
+                ScaleDetailWriteQueries.UPDATE_SCALE_ROW,
+                ps -> {
+                  bindScaleUpdateValues(ps, 1, record, normalizedUpdateUserId, now);
+                  ps.setString(ScaleDetailWriteQueries.UPDATE_SCALE_ROW_ID_INDEX, scaleDetailIdKey);
+                })
+            != 1) {
+      throw new DataRetrievalFailureException(
+          "Scale detail " + scaleDetailIdKey + " was not found for its update.");
     }
-    return jdbcTemplate.update(
-            ScaleDetailWriteQueries.UPDATE_SCALE_ROW,
-            ps -> {
-              bindScaleUpdateValues(ps, 1, record, normalizedUpdateUserId, now);
-              ps.setString(ScaleDetailWriteQueries.UPDATE_SCALE_ROW_ID_INDEX, scaleDetailIdKey);
-            })
-        == 1;
+    return true;
+  }
+
+  /** The scale ID text a direct write matches: the number, without padding or leading zeros. */
+  public static String scaleDetailWriteKey(String scaleDetailId) {
+    if (scaleDetailId == null || scaleDetailId.isBlank()) {
+      return null;
+    }
+    try {
+      return Long.valueOf(scaleDetailId.trim()).toString();
+    } catch (NumberFormatException ex) {
+      return null;
+    }
   }
 
   /**
    * SET_FIL_CALULATED_VALUES refreshes one row per timber mark, species, grade and package, and its
    * query plan decides which. True when two rows share that key, so the save must keep the
-   * procedure. A scale ID counts once (its last row wins); a row without an ID is a new row.
-   * Trimmed, so keys Oracle compares as different can only match here, never the reverse.
+   * procedure. A scale ID counts once (its last row wins); a row without an ID is a new row. IDs
+   * are compared exactly, so two physical rows never merge; callers pass an incoming row's {@link
+   * #scaleDetailWriteKey}. The fee fields are trimmed, so they can only over-match.
    */
   public static boolean sharesFeeKey(List<ScaleFeeKeyRow> rows) {
     Map<String, List<String>> keyByScaleId = new HashMap<>();
     int newRows = 0;
     for (ScaleFeeKeyRow row : rows) {
-      String scaleDetailId = trimToNull(row.scaleDetailId());
+      String scaleDetailId = row.scaleDetailId();
       keyByScaleId.put(
           scaleDetailId == null ? "new-" + newRows++ : scaleDetailId,
           Arrays.asList(
@@ -777,13 +791,9 @@ public class PermitRpcRepository extends OracleRepositorySupport {
     if (record.exportPermitDetailNumber() != null) {
       feeRecalculator.recalculate(record.exportPermitDetailNumber());
     }
-    return jdbcTemplate
-        .query(
-            ScaleDetailWriteQueries.SCALE_ROW_BY_ID,
-            ps -> ps.setString(1, scaleDetailIdKey),
-            (rs, rowNum) -> mapPermitScaleDetailRow(rs))
-        .stream()
-        .findFirst()
+    // Read back with the procedure path's required-column contract: a failed read fails the insert.
+    return queryDirectSingleRequired(
+            ScaleDetailWriteQueries.SCALE_ROW_BY_ID, this::mapPermitScaleDetailRow, scaleDetailIdKey)
         .filter(row -> isInsertedBoicScaleRow(row, record));
   }
 
