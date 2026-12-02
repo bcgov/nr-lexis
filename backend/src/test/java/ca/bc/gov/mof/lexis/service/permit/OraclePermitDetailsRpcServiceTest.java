@@ -2260,7 +2260,7 @@ class OraclePermitDetailsRpcServiceTest {
     when(repository.findScaleMutationDetailsByApplicationNumber(1000456L)).thenReturn(List.of());
     when(repository.findScaleMutationDetailsByApplicationNumber(1000457L))
         .thenReturn(List.of(scaleMutation("201", 1000457L, "PKG-904", null, entryTimestamp)));
-    when(repository.updateScaleDetail(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
+    when(repository.updateScaleDetailWithoutFeeRecalc(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
         .thenReturn(true);
     when(repository.findPermitMutationByPermitNumber(7000123L))
         .thenReturn(Optional.of(permitMutationRow()));
@@ -2301,7 +2301,7 @@ class OraclePermitDetailsRpcServiceTest {
         .thenReturn(List.of(new PackageCandidateRow(1000456L, "PKG-903")));
     when(repository.findScaleMutationDetailsByApplicationNumber(1000456L))
         .thenReturn(List.of(scaleMutation("101", 1000456L, "PKG-903", null)));
-    when(repository.updateScaleDetail(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
+    when(repository.updateScaleDetailWithoutFeeRecalc(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
         .thenReturn(false);
     RecordingTransactionManager transactionManager = new RecordingTransactionManager();
 
@@ -2327,7 +2327,7 @@ class OraclePermitDetailsRpcServiceTest {
         .thenReturn(List.of(new PackageCandidateRow(1000456L, "PKG-903")));
     when(repository.findScaleMutationDetailsByApplicationNumber(1000456L))
         .thenReturn(List.of(scaleMutation("101", 1000456L, "PKG-903", null)));
-    when(repository.updateScaleDetail(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
+    when(repository.updateScaleDetailWithoutFeeRecalc(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
         .thenReturn(true);
     when(repository.findPermitMutationByPermitNumber(7000123L))
         .thenReturn(Optional.of(permitMutationRow()));
@@ -8323,7 +8323,8 @@ class OraclePermitDetailsRpcServiceTest {
     assertThat(transactionManager.rollbacks).isZero();
     var order = inOrder(repository);
     order.verify(repository).updateScaleDetailWithoutFeeRecalc(scaleRow("101"), eq("idir\\jsmith"));
-    order.verify(repository).updateScaleDetail(scaleRow("102"), eq("idir\\jsmith"));
+    order.verify(repository).updateScaleDetailWithoutFeeRecalc(scaleRow("102"), eq("idir\\jsmith"));
+    order.verify(repository).recalculatePermitFees(7000123L);
     order.verify(repository).findScaleDetailsByPermitNumber(7000123L);
     ArgumentCaptor<PermitMutationRow> totals = ArgumentCaptor.forClass(PermitMutationRow.class);
     order.verify(repository).updatePermitDetail(totals.capture(), eq("idir\\jsmith"), eq(null));
@@ -8339,6 +8340,8 @@ class OraclePermitDetailsRpcServiceTest {
     stubScaleSelection();
     when(repository.updateScaleDetail(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
         .thenReturn(true);
+    when(repository.updateScaleDetailWithoutFeeRecalc(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
+        .thenReturn(true);
     when(repository.findScaleMutationById("101"))
         .thenReturn(
             Optional.of(
@@ -8350,11 +8353,12 @@ class OraclePermitDetailsRpcServiceTest {
         service.updateScaleSelection(7000123L, List.of("102"), List.of("101"), "idir\\jsmith");
 
     assertThat(result.success()).isTrue();
-    ArgumentCaptor<ScaleMutationRecord> rows = ArgumentCaptor.forClass(ScaleMutationRecord.class);
-    verify(repository, times(2)).updateScaleDetail(rows.capture(), eq("idir\\jsmith"));
-    assertThat(rows.getAllValues())
+    ArgumentCaptor<ScaleMutationRecord> detached = ArgumentCaptor.forClass(ScaleMutationRecord.class);
+    verify(repository).updateScaleDetail(detached.capture(), eq("idir\\jsmith"));
+    assertThat(detached.getValue())
         .extracting(ScaleMutationRecord::scaleDetailId, ScaleMutationRecord::exportPermitDetailNumber)
-        .containsExactly(tuple("101", null), tuple("102", 7000123L));
+        .containsExactly("101", null);
+    verifyOneFeeRecalcOnAttach(7000123L, "102");
     verify(repository, never()).findApplicationStatusCodeByNumber(anyLong());
     verify(repository, never()).findScaleMutationDetailsByApplicationNumber(anyLong());
     verifyNoInteractions(applicationReviewRepository);
@@ -8419,25 +8423,6 @@ class OraclePermitDetailsRpcServiceTest {
   }
 
   @Test
-  void updateScaleSelectionShouldKeepAPaddedStoredIdApartFromTheIncomingRow() {
-    stubScaleSelection();
-    ScaleMutationRow incoming =
-        scaleMutation("42", 1000456L, "PKG-903", null, Timestamp.valueOf("2026-01-01 10:00:00"));
-    when(repository.findScaleMutationById("42")).thenReturn(Optional.of(incoming));
-    // Oracle's VARCHAR2 key tells '42 ' and '42' apart, so they are two rows sharing a fee key.
-    when(repository.findScaleFeeKeysByPermitNumber(7000123L))
-        .thenReturn(List.of(feeKeyOf(sameFeeKeyAs(incoming, "42 "))));
-    stubFeeRecalcAfterEveryRowWrites();
-
-    var result =
-        service.updateScaleSelection(
-            7000123L, List.of("101", "102", "42"), List.of(), "idir\\jsmith");
-
-    assertThat(result.success()).isTrue();
-    verifyFeeRecalcAfterEveryRow(7000123L, "101", "102", "42");
-  }
-
-  @Test
   void updateScaleSelectionShouldRecalcAfterEveryRowWhenTwoRowsWriteTheSameId() {
     stubScaleSelection();
     Timestamp entryTimestamp = Timestamp.valueOf("2026-01-01 10:00:00");
@@ -8473,6 +8458,46 @@ class OraclePermitDetailsRpcServiceTest {
   }
 
   @Test
+  void updateScaleSelectionShouldKeepAPaddedStoredIdApartFromTheIncomingRow() {
+    stubScaleSelection();
+    ScaleMutationRow incoming =
+        scaleMutation("42", 1000456L, "PKG-903", null, Timestamp.valueOf("2026-01-01 10:00:00"));
+    when(repository.findScaleMutationById("42")).thenReturn(Optional.of(incoming));
+    // Oracle's VARCHAR2 key tells '42 ' and '42' apart, so they are two rows sharing a fee key.
+    when(repository.findScaleFeeKeysByPermitNumber(7000123L))
+        .thenReturn(List.of(feeKeyOf(sameFeeKeyAs(incoming, "42 "))));
+    stubFeeRecalcAfterEveryRowWrites();
+
+    var result =
+        service.updateScaleSelection(
+            7000123L, List.of("101", "102", "42"), List.of(), "idir\\jsmith");
+
+    assertThat(result.success()).isTrue();
+    verifyFeeRecalcAfterEveryRow(7000123L, "101", "102", "42");
+  }
+
+  @Test
+  void updateScaleSelectionShouldKeepUpdateScaleForOneRowThatSharesAFeeKeyOnThePermit() {
+    permitTotalsUpdateSucceeds();
+    when(repository.findPermitMutationByPermitNumber(7000123L))
+        .thenReturn(Optional.of(permitMutationRow()));
+    when(repository.findPackagesByExemptionNumberRequired("EX-700"))
+        .thenReturn(List.of(new PackageCandidateRow(1000456L, "PKG-903")));
+    ScaleMutationRow attaching =
+        scaleMutation("101", 1000456L, "PKG-903", null, Timestamp.valueOf("2026-01-01 10:00:00"));
+    when(repository.findScaleMutationById("101")).thenReturn(Optional.of(attaching));
+    when(repository.findScaleFeeKeysByPermitNumber(7000123L))
+        .thenReturn(List.of(feeKeyOf(sameFeeKeyAs(attaching, "900"))));
+    stubFeeRecalcAfterEveryRowWrites();
+
+    var result =
+        service.updateScaleSelection(7000123L, List.of("101"), List.of(), "idir\\jsmith");
+
+    assertThat(result.success()).isTrue();
+    verifyFeeRecalcAfterEveryRow(7000123L, "101");
+  }
+
+  @Test
   void updateScaleSelectionShouldNotCountAReincludedOrRemovedRowAsAFeeKeyCollision() {
     stubScaleSelection();
     Timestamp entryTimestamp = Timestamp.valueOf("2026-01-01 10:00:00");
@@ -8484,6 +8509,9 @@ class OraclePermitDetailsRpcServiceTest {
     when(repository.findScaleFeeKeysByPermitNumber(7000123L))
         .thenReturn(List.of(feeKeyOf(reincluded)));
     stubScaleAttachWrites();
+    // The removal still goes through UPDATE_SCALE.
+    when(repository.updateScaleDetail(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
+        .thenReturn(true);
 
     var result =
         service.updateScaleSelection(
@@ -8499,7 +8527,9 @@ class OraclePermitDetailsRpcServiceTest {
     order.verify(repository).findScaleFeeKeysByPermitNumber(7000123L);
     order.verify(repository)
         .updateScaleDetailWithoutFeeRecalc(attachedScaleRow("101", 7000123L), eq("idir\\jsmith"));
-    order.verify(repository).updateScaleDetail(attachedScaleRow("102", 7000123L), eq("idir\\jsmith"));
+    order.verify(repository)
+        .updateScaleDetailWithoutFeeRecalc(attachedScaleRow("102", 7000123L), eq("idir\\jsmith"));
+    order.verify(repository).recalculatePermitFees(7000123L);
   }
 
   @ParameterizedTest
@@ -8614,9 +8644,7 @@ class OraclePermitDetailsRpcServiceTest {
     stubScaleSelection();
     when(repository.updateScaleDetailWithoutFeeRecalc(
             any(ScaleMutationRecord.class), eq("idir\\jsmith")))
-        .thenReturn(true);
-    when(repository.updateScaleDetail(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
-        .thenReturn(false);
+        .thenReturn(true, false);
     RecordingTransactionManager transactionManager = new RecordingTransactionManager();
 
     PermitPersistenceRpcResponseDto result =
@@ -8625,7 +8653,8 @@ class OraclePermitDetailsRpcServiceTest {
 
     assertThat(result.success()).isFalse();
     assertThat(result.errors()).containsExactly("Unable to update scale detail.");
-    verifyOneFeeRecalcOnLastAttachedRow(7000123L, "101", "102");
+    verify(repository, times(2)).updateScaleDetailWithoutFeeRecalc(any(), eq("idir\\jsmith"));
+    verify(repository, never()).recalculatePermitFees(any());
     verify(repository, never()).findScaleDetailsByPermitNumber(anyLong());
     verifyNoInteractions(applicationReviewRepository);
     assertThat(transactionManager.commits).isZero();
@@ -8694,7 +8723,7 @@ class OraclePermitDetailsRpcServiceTest {
         .when(repository.findApplicationStatusCodeByNumber(1000457L))
         .thenReturn(Optional.of("EXE"));
     lenient()
-        .when(repository.updateScaleDetail(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
+        .when(repository.updateScaleDetailWithoutFeeRecalc(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
         .thenReturn(true);
     lenient()
         .when(applicationReviewRepository.updateStatusWithRemarkFromAllowedSources(
@@ -8738,6 +8767,8 @@ class OraclePermitDetailsRpcServiceTest {
         .thenReturn(List.of(new PackageCandidateRow(1000456L, "PKG-903")));
     when(repository.updateScaleDetail(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
         .thenReturn(true);
+    when(repository.updateScaleDetailWithoutFeeRecalc(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
+        .thenReturn(true);
 
     PermitPersistenceRpcResponseDto result =
         service.updateScaleSelection(7000123L, List.of("102"), List.of("101"), "idir\\jsmith");
@@ -8745,7 +8776,9 @@ class OraclePermitDetailsRpcServiceTest {
     assertThat(result.success()).isTrue();
     var order = inOrder(repository);
     order.verify(repository).findApplicationNumbersByPermitNumberRequired(7000123L);
-    order.verify(repository, times(2)).updateScaleDetail(any(), eq("idir\\jsmith"));
+    order.verify(repository).updateScaleDetail(scaleRow("101"), eq("idir\\jsmith"));
+    order.verify(repository).updateScaleDetailWithoutFeeRecalc(scaleRow("102"), eq("idir\\jsmith"));
+    order.verify(repository).recalculatePermitFees(7000123L);
     verifyNoInteractions(applicationReviewRepository);
   }
 
@@ -8753,27 +8786,37 @@ class OraclePermitDetailsRpcServiceTest {
     when(repository.updateScaleDetailWithoutFeeRecalc(
             any(ScaleMutationRecord.class), eq("idir\\jsmith")))
         .thenReturn(true);
-    when(repository.updateScaleDetail(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
-        .thenReturn(true);
   }
 
-  /** Every attached row but the last skips the fee recalc; the last runs UPDATE_SCALE. */
+  /** Attached rows skip UPDATE_SCALE; the permit's fees are recalculated once, after the last. */
   private void verifyOneFeeRecalcOnLastAttachedRow(Long permitNumber, String... scaleIdsInOrder) {
     var order = inOrder(repository);
-    for (int index = 0; index < scaleIdsInOrder.length - 1; index++) {
+    for (String scaleId : scaleIdsInOrder) {
       order
           .verify(repository)
           .updateScaleDetailWithoutFeeRecalc(
-              attachedScaleRow(scaleIdsInOrder[index], permitNumber), eq("idir\\jsmith"));
+              attachedScaleRow(scaleId, permitNumber), eq("idir\\jsmith"));
     }
-    order
-        .verify(repository)
-        .updateScaleDetail(
-            attachedScaleRow(scaleIdsInOrder[scaleIdsInOrder.length - 1], permitNumber),
-            eq("idir\\jsmith"));
-    verify(repository, times(scaleIdsInOrder.length - 1))
+    order.verify(repository).recalculatePermitFees(permitNumber);
+    verify(repository, times(scaleIdsInOrder.length))
         .updateScaleDetailWithoutFeeRecalc(any(), any());
-    verify(repository).updateScaleDetail(any(), any());
+    verify(repository).recalculatePermitFees(any());
+    verify(repository, never()).updateScaleDetail(any(), any());
+  }
+
+  /** The attached rows skip UPDATE_SCALE, and the permit's fees are recalculated once after them. */
+  private void verifyOneFeeRecalcOnAttach(Long permitNumber, String... attachedScaleIdsInOrder) {
+    var order = inOrder(repository);
+    for (String scaleId : attachedScaleIdsInOrder) {
+      order
+          .verify(repository)
+          .updateScaleDetailWithoutFeeRecalc(
+              attachedScaleRow(scaleId, permitNumber), eq("idir\\jsmith"));
+    }
+    order.verify(repository).recalculatePermitFees(permitNumber);
+    verify(repository, times(attachedScaleIdsInOrder.length))
+        .updateScaleDetailWithoutFeeRecalc(any(), any());
+    verify(repository).recalculatePermitFees(any());
   }
 
   private void stubFeeRecalcAfterEveryRowWrites() {
@@ -8791,6 +8834,7 @@ class OraclePermitDetailsRpcServiceTest {
     }
     verify(repository, times(scaleIdsInOrder.length)).updateScaleDetail(any(), any());
     verify(repository, never()).updateScaleDetailWithoutFeeRecalc(any(), any());
+    verify(repository, never()).recalculatePermitFees(any());
   }
 
   /** A second physical row with the same timber mark, species, grade and package. */
@@ -8882,7 +8926,7 @@ class OraclePermitDetailsRpcServiceTest {
                     entryTimestamp)));
     when(repository.findPackagesByExemptionNumberRequired("EX-700"))
         .thenReturn(List.of(new PackageCandidateRow(1000456L, "PKG-903")));
-    when(repository.updateScaleDetail(
+    when(repository.updateScaleDetailWithoutFeeRecalc(
             org.mockito.ArgumentMatchers.any(ScaleMutationRecord.class),
             org.mockito.ArgumentMatchers.eq("idir\\jsmith")))
         .thenReturn(true);
@@ -8910,10 +8954,11 @@ class OraclePermitDetailsRpcServiceTest {
     org.mockito.ArgumentCaptor<ScaleMutationRecord> scaleCaptor =
         org.mockito.ArgumentCaptor.forClass(ScaleMutationRecord.class);
     verify(repository)
-        .updateScaleDetail(
+        .updateScaleDetailWithoutFeeRecalc(
             scaleCaptor.capture(), org.mockito.ArgumentMatchers.eq("idir\\jsmith"));
     assertThat(scaleCaptor.getValue().scaleDetailId()).isEqualTo("101");
     assertThat(scaleCaptor.getValue().exportPermitDetailNumber()).isEqualTo(7000123L);
+    verify(repository).recalculatePermitFees(7000123L);
     assertThat(scaleCaptor.getValue().entryUserId()).isEqualTo("entry-user");
     assertThat(scaleCaptor.getValue().entryTimestamp()).isEqualTo(entryTimestamp);
     // Attaching a scale leaves the application's status as it is.
@@ -9085,7 +9130,7 @@ class OraclePermitDetailsRpcServiceTest {
                 scaleMutation("102", 1000456L, 7000999L, entryTimestamp)));
     when(repository.findApplicationStatusCodeByNumber(1000456L))
         .thenReturn(Optional.of("EXE"));
-    when(repository.updateScaleDetail(
+    when(repository.updateScaleDetailWithoutFeeRecalc(
             org.mockito.ArgumentMatchers.any(ScaleMutationRecord.class),
             org.mockito.ArgumentMatchers.eq("idir\\jsmith")))
         .thenReturn(true);
@@ -9106,10 +9151,11 @@ class OraclePermitDetailsRpcServiceTest {
     org.mockito.ArgumentCaptor<ScaleMutationRecord> scaleCaptor =
         org.mockito.ArgumentCaptor.forClass(ScaleMutationRecord.class);
     verify(repository)
-        .updateScaleDetail(
+        .updateScaleDetailWithoutFeeRecalc(
             scaleCaptor.capture(), org.mockito.ArgumentMatchers.eq("idir\\jsmith"));
     assertThat(scaleCaptor.getValue().scaleDetailId()).isEqualTo("101");
     assertThat(scaleCaptor.getValue().exportPermitDetailNumber()).isEqualTo(7000123L);
+    verify(repository).recalculatePermitFees(7000123L);
     verify(applicationReviewRepository)
         .updateStatusWithRemarkFromAllowedSources(
             1000456L, "PMT", null, "idir\\jsmith", List.of("EXE"));
@@ -9142,7 +9188,7 @@ class OraclePermitDetailsRpcServiceTest {
         .thenReturn(List.of(scaleMutation("101", 1000456L, null, entryTimestamp)));
     when(repository.findApplicationStatusCodeByNumber(1000456L))
         .thenReturn(Optional.of("PMT"));
-    when(repository.updateScaleDetail(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
+    when(repository.updateScaleDetailWithoutFeeRecalc(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
         .thenReturn(true);
     when(repository.findScaleDetailsByPermitNumber(7000123L))
         .thenReturn(List.of(scale("101", "TM1", "HEM", "J", 34.5d, 12L, "7000123", "PKG-903")));
@@ -9216,7 +9262,12 @@ class OraclePermitDetailsRpcServiceTest {
     order.verify(applicationReviewRepository)
         .updateStatusWithRemarkFromAllowedSources(
             1000456L, "PMT", null, "idir\\jsmith", List.of("EXE"));
-    order.verify(repository).updateScaleDetail(scaleRow("102"), eq("idir\\jsmith"));
+    if (sharedFeeKeyOnPermit) {
+      order.verify(repository).updateScaleDetail(scaleRow("102"), eq("idir\\jsmith"));
+    } else {
+      order.verify(repository).updateScaleDetailWithoutFeeRecalc(scaleRow("102"), eq("idir\\jsmith"));
+      order.verify(repository).recalculatePermitFees(7000123L);
+    }
     order.verify(applicationReviewRepository)
         .updateStatusWithRemarkFromAllowedSources(
             1000457L, "PMT", null, "idir\\jsmith", List.of("APP"));
@@ -9234,7 +9285,7 @@ class OraclePermitDetailsRpcServiceTest {
         .thenReturn(List.of(scaleMutation("101", 1000456L, null, entryTimestamp)));
     when(repository.findApplicationStatusCodeByNumber(1000456L))
         .thenReturn(Optional.empty());
-    when(repository.updateScaleDetail(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
+    when(repository.updateScaleDetailWithoutFeeRecalc(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
         .thenReturn(true);
 
     PermitPersistenceRpcResponseDto response =
@@ -9290,7 +9341,7 @@ class OraclePermitDetailsRpcServiceTest {
             List.of(scaleMutation("102", 1000457L, "PKG-904", null, entryTimestamp)));
     when(repository.findApplicationStatusCodeByNumber(1000457L))
         .thenReturn(Optional.of("EXE"));
-    when(repository.updateScaleDetail(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
+    when(repository.updateScaleDetailWithoutFeeRecalc(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
         .thenReturn(true);
     when(applicationReviewRepository.updateStatusWithRemarkFromAllowedSources(
             1000457L, "PMT", null, "idir\\jsmith", List.of("EXE")))
@@ -9303,7 +9354,8 @@ class OraclePermitDetailsRpcServiceTest {
         service.addApplicationsToPermit(7000123L, "1000456,1000457", "idir\\jsmith");
 
     assertThat(response.success()).isTrue();
-    verify(repository, times(1)).updateScaleDetail(any(), eq("idir\\jsmith"));
+    verify(repository, times(1)).updateScaleDetailWithoutFeeRecalc(any(), eq("idir\\jsmith"));
+    verify(repository).recalculatePermitFees(7000123L);
     verify(repository, never()).findApplicationStatusCodeByNumber(1000456L);
     verify(applicationReviewRepository, times(1))
         .updateStatusWithRemarkFromAllowedSources(anyLong(), any(), any(), any(), any());
@@ -9347,7 +9399,7 @@ class OraclePermitDetailsRpcServiceTest {
         .thenReturn(List.of(scaleMutation("101", 1000456L, null, entryTimestamp)));
     when(repository.findApplicationStatusCodeByNumber(1000456L))
         .thenReturn(Optional.of("PMT"));
-    when(repository.updateScaleDetail(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
+    when(repository.updateScaleDetailWithoutFeeRecalc(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
         .thenReturn(true);
     when(repository.findFirstPackageApplicationByPermitNumberRequired(7000123L))
         .thenReturn(Optional.of(new PermitPackageApplicationRow("PKG-903", 1000456L)));
@@ -9395,7 +9447,7 @@ class OraclePermitDetailsRpcServiceTest {
         .thenReturn(List.of(scaleMutation("101", 1000456L, null, entryTimestamp)));
     when(repository.findApplicationStatusCodeByNumber(1000456L))
         .thenReturn(Optional.of("EXE"));
-    when(repository.updateScaleDetail(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
+    when(repository.updateScaleDetailWithoutFeeRecalc(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
         .thenReturn(true);
     when(applicationReviewRepository.updateStatusWithRemarkFromAllowedSources(
             1000456L, "PMT", null, "idir\\jsmith", List.of("EXE")))
@@ -9426,9 +9478,7 @@ class OraclePermitDetailsRpcServiceTest {
                 scaleMutation("102", 1000456L, null, entryTimestamp)));
     when(repository.updateScaleDetailWithoutFeeRecalc(
             any(ScaleMutationRecord.class), eq("idir\\jsmith")))
-        .thenReturn(true);
-    when(repository.updateScaleDetail(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
-        .thenReturn(false);
+        .thenReturn(true, false);
 
     PermitPersistenceRpcResponseDto response =
         service.addApplicationsToPermit(7000123L, "1000456", "idir\\jsmith");
@@ -9436,7 +9486,8 @@ class OraclePermitDetailsRpcServiceTest {
     assertThat(response.success()).isFalse();
     assertThat(response.errors())
         .containsExactly("Unable to add application 1000456 to the permit.");
-    verifyOneFeeRecalcOnLastAttachedRow(7000123L, "101", "102");
+    verify(repository, times(2)).updateScaleDetailWithoutFeeRecalc(any(), eq("idir\\jsmith"));
+    verify(repository, never()).recalculatePermitFees(any());
     verify(applicationReviewRepository, never())
         .updateStatusWithRemarkFromAllowedSources(anyLong(), any(), any(), any(), any());
     verify(repository, never()).findScaleDetailsByPermitNumber(7000123L);
@@ -9626,6 +9677,8 @@ class OraclePermitDetailsRpcServiceTest {
     when(repository.findApplicationStatusCodeByNumber(1000457L)).thenReturn(Optional.of("APP"));
     when(repository.updateScaleDetail(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
         .thenReturn(true);
+    when(repository.updateScaleDetailWithoutFeeRecalc(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
+        .thenReturn(true);
     when(applicationReviewRepository.updateStatusWithRemarkFromAllowedSources(
             1000457L, "PMT", null, "idir\\jsmith", List.of("APP")))
         .thenReturn(
@@ -9640,13 +9693,14 @@ class OraclePermitDetailsRpcServiceTest {
     assertThat(response.success()).isTrue();
     assertThat(response.message()).isEqualTo("Application changes were saved.");
     assertThat(response.warnings()).isEmpty();
-    ArgumentCaptor<ScaleMutationRecord> scaleCaptor =
+    ArgumentCaptor<ScaleMutationRecord> detached =
         ArgumentCaptor.forClass(ScaleMutationRecord.class);
-    verify(repository, times(2)).updateScaleDetail(scaleCaptor.capture(), eq("idir\\jsmith"));
-    assertThat(scaleCaptor.getAllValues())
+    verify(repository).updateScaleDetail(detached.capture(), eq("idir\\jsmith"));
+    assertThat(detached.getValue())
         .extracting(
             ScaleMutationRecord::scaleDetailId, ScaleMutationRecord::exportPermitDetailNumber)
-        .containsExactly(tuple("101", null), tuple("201", 7000123L));
+        .containsExactly("101", null);
+    verifyOneFeeRecalcOnAttach(7000123L, "201");
     // The added application becomes Permitted from its own status; the removed one keeps its own.
     verify(applicationReviewRepository)
         .updateStatusWithRemarkFromAllowedSources(
@@ -9731,13 +9785,16 @@ class OraclePermitDetailsRpcServiceTest {
     when(repository.findApplicationStatusCodeByNumber(1000457L)).thenReturn(Optional.of("PMT"));
     when(repository.updateScaleDetail(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
         .thenReturn(true);
+    when(repository.updateScaleDetailWithoutFeeRecalc(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
+        .thenReturn(true);
     stubExemptionBalanceRemaining("EX-700", 10.0d);
 
     PermitPersistenceRpcResponseDto response =
         service.updatePermitApplications(7000123L, "1000457", "1000456", "idir\\jsmith");
 
     assertThat(response.success()).isTrue();
-    verify(repository, times(2)).updateScaleDetail(any(), eq("idir\\jsmith"));
+    verify(repository).updateScaleDetail(scaleRow("101"), eq("idir\\jsmith"));
+    verifyOneFeeRecalcOnAttach(7000123L, "201");
   }
 
   @ParameterizedTest
@@ -9880,7 +9937,7 @@ class OraclePermitDetailsRpcServiceTest {
         .thenReturn(List.of(new PackageCandidateRow(1000456L, "PKG-903")));
     when(repository.findScaleMutationDetailsByApplicationNumber(1000456L))
         .thenReturn(List.of(scaleMutation("101", 1000456L, null, entryTimestamp)));
-    when(repository.updateScaleDetail(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
+    when(repository.updateScaleDetailWithoutFeeRecalc(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
         .thenReturn(false);
     RecordingTransactionManager transactionManager = new RecordingTransactionManager();
 
@@ -9905,7 +9962,7 @@ class OraclePermitDetailsRpcServiceTest {
         .thenReturn(List.of(new PackageCandidateRow(1000456L, "PKG-903")));
     when(repository.findScaleMutationDetailsByApplicationNumber(1000456L))
         .thenReturn(List.of(scaleMutation("101", 1000456L, null, entryTimestamp)));
-    when(repository.updateScaleDetail(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
+    when(repository.updateScaleDetailWithoutFeeRecalc(any(ScaleMutationRecord.class), eq("idir\\jsmith")))
         .thenReturn(true);
     when(applicationReviewRepository.updateStatusWithRemarkFromAllowedSources(
             1000456L, "PMT", null, "idir\\jsmith", List.of("EXE")))
