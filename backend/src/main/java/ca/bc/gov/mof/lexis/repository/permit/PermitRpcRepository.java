@@ -14,6 +14,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.math.BigDecimal;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -617,19 +618,84 @@ public class PermitRpcRepository extends OracleRepositorySupport {
         UPDATE_SCALE,
         cs -> {
           cs.setLong(1, normalizedScaleDetailId);
-          setLongOrNull(cs, 2, record.exportPermitDetailNumber());
-          cs.setString(3, trim(record.timberMark()));
-          setLongOrNull(cs, 4, record.piecesCount());
-          setDoubleOrNull(cs, 5, record.speciesGradeVolume());
-          cs.setString(6, preservePackageNumber(record.packageNumber()));
-          cs.setString(7, trim(record.exportSpeciesCode()));
-          cs.setString(8, trim(record.exportGradeCode()));
-          cs.setString(9, auditUserOrDefault(record.entryUserId()));
-          setTimestampOrNull(cs, 10, record.entryTimestamp());
-          cs.setString(11, auditUserOrDefault(normalizedUpdateUserId));
-          cs.setTimestamp(12, now);
+          bindScaleUpdateValues(cs, 2, record, normalizedUpdateUserId, now);
         });
     return true;
+  }
+
+  /**
+   * UPDATE_SCALE without its full-permit fee recalc. The save must end with {@link
+   * #updateScaleDetail} on the permit's last row. Fails like UPDATE_SCALE when the row is gone.
+   */
+  public boolean updateScaleDetailWithoutFeeRecalc(
+      ScaleMutationRecord record, String updateUserId) {
+    String normalizedUpdateUserId = trim(updateUserId);
+    String scaleDetailIdKey = record == null ? null : scaleDetailWriteKey(record.scaleDetailId());
+    if (scaleDetailIdKey == null || normalizedUpdateUserId == null) {
+      return false;
+    }
+
+    Timestamp now = new Timestamp(System.currentTimeMillis());
+    // UPDATE_SCALE checks the row exists first (NO_DATA_FOUND); its update after the audit copy is
+    // unchecked.
+    if (jdbcTemplate.update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, scaleDetailIdKey) != 1) {
+      throw new DataRetrievalFailureException(
+          "Scale detail " + scaleDetailIdKey + " was not found for its update.");
+    }
+    jdbcTemplate.update(
+        ScaleDetailWriteQueries.UPDATE_SCALE_ROW,
+        ps -> {
+          bindScaleUpdateValues(ps, 1, record, normalizedUpdateUserId, now);
+          ps.setString(ScaleDetailWriteQueries.UPDATE_SCALE_ROW_ID_INDEX, scaleDetailIdKey);
+        });
+    return true;
+  }
+
+  /** The scale ID text a direct write matches: the number, without padding or leading zeros. */
+  public static String scaleDetailWriteKey(String scaleDetailId) {
+    if (scaleDetailId == null || scaleDetailId.isBlank()) {
+      return null;
+    }
+    try {
+      return Long.valueOf(scaleDetailId.trim()).toString();
+    } catch (NumberFormatException ex) {
+      return null;
+    }
+  }
+
+  public List<ScaleFeeKeyRow> findScaleFeeKeysByPermitNumber(Long permitNumber) {
+    return queryDirectRequired(
+        ScaleDetailWriteQueries.SCALE_FEE_KEYS_ON_PERMIT,
+        rs ->
+            new ScaleFeeKeyRow(
+                getRawString(rs, "EXPORT_SCALE_DETAIL_ID"),
+                getRawString(rs, "TIMBER_MARK"),
+                getRawString(rs, "EXPORT_SPECIES_CODE"),
+                getRawString(rs, "EXPORT_GRADE_CODE"),
+                getRawString(rs, "PACKAGE_NUMBER")),
+        permitNumber);
+  }
+
+  /** UPDATE_SCALE's values after the scale ID, from the permit number to the update timestamp. */
+  private void bindScaleUpdateValues(
+      PreparedStatement ps,
+      int firstIndex,
+      ScaleMutationRecord record,
+      String updateUserId,
+      Timestamp updateTimestamp)
+      throws SQLException {
+    int index = firstIndex;
+    setLongOrNull(ps, index++, record.exportPermitDetailNumber());
+    ps.setString(index++, trim(record.timberMark()));
+    setLongOrNull(ps, index++, record.piecesCount());
+    setDoubleOrNull(ps, index++, record.speciesGradeVolume());
+    ps.setString(index++, preservePackageNumber(record.packageNumber()));
+    ps.setString(index++, trim(record.exportSpeciesCode()));
+    ps.setString(index++, trim(record.exportGradeCode()));
+    ps.setString(index++, auditUserOrDefault(record.entryUserId()));
+    setTimestampOrNull(ps, index++, record.entryTimestamp());
+    ps.setString(index++, auditUserOrDefault(updateUserId));
+    ps.setTimestamp(index, updateTimestamp);
   }
 
   public Optional<PermitScaleDetailRow> insertBoicScaleDetail(BoicScaleMutationRecord record) {
@@ -2124,7 +2190,7 @@ public class PermitRpcRepository extends OracleRepositorySupport {
     cs.setTimestamp(index, Timestamp.valueOf(value.atStartOfDay()));
   }
 
-  private void setLongOrNull(java.sql.CallableStatement cs, int index, Long value) throws SQLException {
+  private void setLongOrNull(PreparedStatement cs, int index, Long value) throws SQLException {
     if (value == null) {
       cs.setNull(index, Types.NUMERIC);
       return;
@@ -2132,7 +2198,7 @@ public class PermitRpcRepository extends OracleRepositorySupport {
     cs.setLong(index, value);
   }
 
-  private void setDoubleOrNull(java.sql.CallableStatement cs, int index, Double value) throws SQLException {
+  private void setDoubleOrNull(PreparedStatement cs, int index, Double value) throws SQLException {
     if (value == null) {
       cs.setNull(index, Types.NUMERIC);
       return;
@@ -2150,7 +2216,7 @@ public class PermitRpcRepository extends OracleRepositorySupport {
     cs.setString(index, normalized);
   }
 
-  private void setTimestampOrNull(java.sql.CallableStatement cs, int index, Timestamp value)
+  private void setTimestampOrNull(PreparedStatement cs, int index, Timestamp value)
       throws SQLException {
     if (value == null) {
       cs.setNull(index, Types.TIMESTAMP);
@@ -2210,6 +2276,13 @@ public class PermitRpcRepository extends OracleRepositorySupport {
       String ewb,
       String fil,
       String mf) {}
+
+  public record ScaleFeeKeyRow(
+      String scaleDetailId,
+      String timberMark,
+      String exportSpeciesCode,
+      String exportGradeCode,
+      String packageNumber) {}
 
   public record ScaleMutationRow(
       String scaleDetailId,
