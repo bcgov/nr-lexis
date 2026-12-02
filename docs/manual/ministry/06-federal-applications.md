@@ -42,10 +42,9 @@ Select the application number in the results. The record has these tabs:
 
 | Tab | Shows |
 |---|---|
-| **Applicant** | Contact name, applicant type, client, location, address, phone and email. |
-| **Agent** | The agent's details, when the application was made by an agent. |
+| **Applicant** | Under **Owner**, the contact name, client, location, address, phone and email. When the application was made by an agent, the agent's details follow under **Agent information**. |
 | **Application** | Region, product type, application, received and list dates, federal application number, status and author. |
-| **Items** | Location of logs, age class, volumes, species and end use, the packages and each package's summary of scale. |
+| **Package and scale** | **Advertising details** (location of logs, age class, volumes, species and end use sort, and total pieces), then the package's volume, average length, average top diameter, comments and **Summary of scale**. When there is more than one package, choose one in **Selected package**. |
 | **Remarks** | Each remark with its date, time and user. |
 
 ![A federal application record](images/06-federal-application.png)

@@ -120,6 +120,9 @@ const installParityFixtures = async (page: Page) => {
         case '/api/lexis/rpc/offer-details/package-scales':
           body = []
           break
+        case '/api/lexis/rpc/application-details/package-details':
+          body = { success: true, packageNumber: 'PARITY-PKG', volume: '100.0' }
+          break
         case '/api/lexis/rpc/application-details/package-scales':
           body = [
             {
@@ -270,7 +273,12 @@ test.describe('Frontend parity with mocked API responses', () => {
         exact: true,
       }),
     })
-    await expect(page.getByRole('tab')).toHaveText(['Applicant', 'Application', 'Items', 'Remarks'])
+    await expect(page.getByRole('tab')).toHaveText([
+      'Applicant',
+      'Application',
+      'Package and scale',
+      'Remarks',
+    ])
     await selectTab(page, 'Application')
     await expect(page.getByText('Received date', { exact: true })).toBeVisible()
     await expect(page.getByText('List date', { exact: true })).toBeVisible()
@@ -284,7 +292,7 @@ test.describe('Frontend parity with mocked API responses', () => {
 
     // Only one section edits at a time, so leaving the tab asks before dropping the draft.
     const discard = page.getByRole('dialog', { name: 'Discard changes?', exact: true })
-    await selectTab(page, 'Items')
+    await selectTab(page, 'Package and scale')
     await discard.getByRole('button', { name: 'Keep editing', exact: true }).click()
     await expect(discard).toHaveCount(0)
     await expect(page.getByRole('tab', { name: 'Application', exact: true })).toHaveAttribute(
@@ -296,13 +304,13 @@ test.describe('Frontend parity with mocked API responses', () => {
       'Pending withdrawal confirmation',
     )
 
-    await selectTab(page, 'Items')
+    await selectTab(page, 'Package and scale')
     await discard.getByRole('button', { name: 'Discard changes', exact: true }).click()
-    await expect(page.getByRole('tab', { name: 'Items', exact: true })).toHaveAttribute(
+    await expect(page.getByRole('tab', { name: 'Package and scale', exact: true })).toHaveAttribute(
       'aria-selected',
       'true',
     )
-    await expect(page.getByRole('tab', { name: 'Items', exact: true })).toBeFocused()
+    await expect(page.getByRole('tab', { name: 'Package and scale', exact: true })).toBeFocused()
 
     await selectTab(page, 'Application')
     await expect(page.getByRole('button', { name: 'Withdraw', exact: true })).toBeVisible()

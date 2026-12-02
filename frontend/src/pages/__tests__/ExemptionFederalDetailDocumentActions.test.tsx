@@ -19,7 +19,10 @@ import {
   fetchProvincialExemptionDetail,
   releaseApplicationEditLock,
 } from '@/service/lexis-detail-service'
-import { fetchApplicationPackageScales } from '@/service/provincial-application-items-service'
+import {
+  fetchApplicationPackageDetails,
+  fetchApplicationPackageScales,
+} from '@/service/provincial-application-items-service'
 import {
   fetchFederalApplicationRemarks,
   saveFederalApplicationRemark,
@@ -93,6 +96,7 @@ vi.mock('@/service/admin-upload-service', () => ({
 }))
 
 vi.mock('@/service/provincial-application-items-service', () => ({
+  fetchApplicationPackageDetails: vi.fn(),
   fetchApplicationPackageScales: vi.fn(),
 }))
 
@@ -111,6 +115,7 @@ const mockedFetchProvincialExemptionDetail = vi.mocked(fetchProvincialExemptionD
 const mockedReleaseApplicationEditLock = vi.mocked(releaseApplicationEditLock)
 const mockedSubmitAdminUpload = vi.mocked(submitAdminUpload)
 const mockedValidateAdminUpload = vi.mocked(validateAdminUpload)
+const mockedFetchApplicationPackageDetails = vi.mocked(fetchApplicationPackageDetails)
 const mockedFetchApplicationPackageScales = vi.mocked(fetchApplicationPackageScales)
 const mockedFetchFederalApplicationRemarks = vi.mocked(fetchFederalApplicationRemarks)
 const mockedSaveFederalApplicationRemark = vi.mocked(saveFederalApplicationRemark)
@@ -300,6 +305,22 @@ describe('Exemption and Federal Detail Document Actions', () => {
       exemptionTypes: [{ value: 'TYPE1', label: 'Type 1' }],
       exemptionStatuses: [{ value: 'ACTIVE', label: 'Active' }],
       regions: [],
+    })
+    mockedFetchApplicationPackageDetails.mockResolvedValue({
+      success: true,
+      packageNumber: 'PKG-1',
+      volume: '34.5',
+      scaledVolume: 34.5,
+      length: '12.2',
+      diameter: '8.4',
+      status: 'A',
+      comments: 'Boom on the river',
+      statusDescription: 'Active',
+      reprocessed: 'N',
+      ageClass: 'O',
+      ageClassDescription: 'Old Growth',
+      productType: 'H',
+      productTypeDescription: 'Harvested',
     })
     mockedFetchApplicationPackageScales.mockResolvedValue([
       {
@@ -2087,12 +2108,11 @@ describe('Exemption and Federal Detail Document Actions', () => {
     await screen.findByRole('tab', { name: 'Applicant' })
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
       'Applicant',
-      'Agent',
       'Application',
-      'Items',
+      'Package and scale',
       'Remarks',
     ])
-    for (const tabName of ['Offers', 'Documents', 'Shipping details']) {
+    for (const tabName of ['Agent', 'Items', 'Offers', 'Documents', 'Shipping details']) {
       expect(screen.queryByRole('tab', { name: tabName })).not.toBeInTheDocument()
     }
 
@@ -2120,40 +2140,32 @@ describe('Exemption and Federal Detail Document Actions', () => {
     expect(screen.getByText('(250) 555-0101')).toBeInTheDocument()
     expect(screen.getByText('(250) 555-0102')).toBeInTheDocument()
     expect(screen.getByText('owner@example.test')).toBeInTheDocument()
-    const ownerTile = screen
-      .getByRole('heading', { name: 'Applicant', level: 2 })
-      .closest('.cds--tile')
-    expect(ownerTile).toBeTruthy()
+    const applicantTile = screen
+      .getByRole('heading', { name: 'Applicant details', level: 2 })
+      .closest('.cds--tile') as HTMLElement
+    const ownerSection = within(applicantTile).getByRole('region', { name: 'Owner' })
     expect(
-      within(ownerTile as HTMLElement).getByText('Owner Company · 00021234'),
+      within(ownerSection).getByRole('heading', { name: 'Owner', level: 3 }),
     ).toBeInTheDocument()
-    expect(within(ownerTile as HTMLElement).getByText('Client')).toBeInTheDocument()
-    expect(within(ownerTile as HTMLElement).queryByText('Company name')).not.toBeInTheDocument()
-    const ownerApplicantTypeField = within(ownerTile as HTMLElement)
-      .getByText('Applicant type')
-      .closest('.record-field')
-    expect(ownerApplicantTypeField).toBeTruthy()
-    expect(within(ownerApplicantTypeField as HTMLElement).getByText('Agent')).toBeInTheDocument()
-
-    await selectDetailTab('Agent')
-    expect(await screen.findByText('2 Agent Avenue')).toBeInTheDocument()
-    expect(screen.getByText('(250) 555-0201')).toBeInTheDocument()
-    expect(screen.getByText('250-555-0202')).toBeInTheDocument()
-    expect(screen.getByText('agent@example.test')).toBeInTheDocument()
-    const agentTile = screen.getByRole('heading', { name: 'Agent', level: 2 }).closest('.cds--tile')
-    expect(agentTile).toBeTruthy()
-    expect(
-      within(agentTile as HTMLElement).getByText('Agent Company · 00011234'),
-    ).toBeInTheDocument()
-    expect(within(agentTile as HTMLElement).getByText('Client')).toBeInTheDocument()
-    expect(within(agentTile as HTMLElement).queryByText('Company name')).not.toBeInTheDocument()
-    expect(within(agentTile as HTMLElement).getByText('Contact name')).toBeInTheDocument()
-    expect(within(agentTile as HTMLElement).queryByText('Applicant type')).not.toBeInTheDocument()
+    expect(within(ownerSection).getByText('Owner Company · 00021234')).toBeInTheDocument()
+    expect(within(ownerSection).getByText('Client')).toBeInTheDocument()
+    expect(within(ownerSection).getByText('Client location')).toBeInTheDocument()
+    expect(within(applicantTile).queryByText('Company name')).not.toBeInTheDocument()
+    expect(within(applicantTile).queryByText('Applicant type')).not.toBeInTheDocument()
+    const agentSection = within(applicantTile).getByRole('region', { name: 'Agent information' })
+    expect(within(agentSection).getByText('Agent Contact')).toBeInTheDocument()
+    expect(within(agentSection).getByText('Agent Company · 00011234')).toBeInTheDocument()
+    expect(within(agentSection).getByText('Agent client')).toBeInTheDocument()
+    expect(within(agentSection).getByText('Agent location')).toBeInTheDocument()
+    expect(within(agentSection).getByText('2 Agent Avenue')).toBeInTheDocument()
+    expect(within(agentSection).getByText('(250) 555-0201')).toBeInTheDocument()
+    expect(within(agentSection).getByText('250-555-0202')).toBeInTheDocument()
+    expect(within(agentSection).getByText('agent@example.test')).toBeInTheDocument()
 
     await selectDetailTab('Application')
     expect(await screen.findByText('IDIR\\TESTER')).toBeInTheDocument()
     const applicationTile = screen
-      .getByRole('heading', { name: 'Application', level: 2 })
+      .getByRole('heading', { name: 'Application details', level: 2 })
       .closest('.cds--tile') as HTMLElement
     const receivedDateField = within(applicationTile)
       .getByText('Received date')
@@ -2170,17 +2182,40 @@ describe('Exemption and Federal Detail Document Actions', () => {
       expect(screen.queryByText(label)).not.toBeInTheDocument()
     }
 
-    await selectDetailTab('Items')
-    expect(screen.getByText('Average log volume (m³)')).toBeInTheDocument()
-    expect(screen.getByText('Application volume (m³)')).toBeInTheDocument()
-    expect(await screen.findByRole('heading', { name: 'Summary of scale' })).toBeInTheDocument()
+    await selectDetailTab('Package and scale')
+    const advertisingTile = screen
+      .getByRole('heading', { name: 'Advertising details', level: 2 })
+      .closest('.cds--tile') as HTMLElement
+    expect(within(advertisingTile).getByText('Average log volume (m³)')).toBeInTheDocument()
+    expect(within(advertisingTile).getByText('Application volume (m³)')).toBeInTheDocument()
+    expect(within(advertisingTile).getByText('HE/PL')).toBeInTheDocument()
+    const totalPiecesField = within(advertisingTile)
+      .getByText('Total pieces')
+      .closest('.record-field') as HTMLElement
+    expect(await within(totalPiecesField).findByText('12')).toBeInTheDocument()
+    const packageCard = screen.getByRole('region', { name: 'Package PKG-1' })
+    const packageField = (label: string) =>
+      within(packageCard)
+        .getByText(label, { selector: 'dt' })
+        .closest('.record-field') as HTMLElement
+    expect(within(packageField('Volume (m³)')).getByText('34.5')).toBeInTheDocument()
+    expect(within(packageField('Average length (m)')).getByText('12.2')).toBeInTheDocument()
+    expect(within(packageField('Average top diameter (rads)')).getByText('8.4')).toBeInTheDocument()
+    expect(within(packageField('Comments')).getByText('Boom on the river')).toBeInTheDocument()
+    expect(within(packageField('Total pieces')).getByText('12')).toBeInTheDocument()
+    expect(within(packageField('Total scale volume (m³)')).getByText('34.5')).toBeInTheDocument()
+    expect(
+      within(packageCard).getByRole('heading', { name: 'Summary of scale', level: 4 }),
+    ).toBeInTheDocument()
+    expect(within(packageCard).getByText('TM-1')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Selected package')).not.toBeInTheDocument()
+    expect(mockedFetchApplicationPackageDetails).toHaveBeenCalledWith('PKG-1')
     expect(mockedFetchApplicationPackageScales).toHaveBeenCalledWith('PKG-1')
-    expect(await screen.findByText('TM-1')).toBeInTheDocument()
     expect(screen.queryByText('Federal Buyer')).not.toBeInTheDocument()
     expect(screen.queryByText('Truck')).not.toBeInTheDocument()
   })
 
-  it('leads the federal tabs and card titles with icons, except Summary of scale', async () => {
+  it('leads the federal tabs and card titles with icons, except section subtitles', async () => {
     render(
       <MemoryRouter initialEntries={['/federal/888']}>
         <Routes>
@@ -2204,16 +2239,17 @@ describe('Exemption and Federal Detail Document Actions', () => {
       }
     }
 
-    expectCardIcon('Applicant', true)
-    await selectDetailTab('Agent')
-    expectCardIcon('Agent', true)
+    expectCardIcon('Applicant details', true)
+    expect(screen.getByRole('heading', { name: 'Owner', level: 3 }).querySelector('svg')).toBeNull()
     await selectDetailTab('Application')
-    expectCardIcon('Application', true)
-    await selectDetailTab('Items')
-    expectCardIcon('Items', true)
-    expectCardIcon('Packages', true)
-    expect(await screen.findByRole('heading', { name: 'Summary of scale' })).toBeInTheDocument()
-    expectCardIcon('Summary of scale', false)
+    expectCardIcon('Application details', true)
+    await selectDetailTab('Package and scale')
+    expectCardIcon('Advertising details', true)
+    const packageHeading = await screen.findByRole('heading', { name: 'Package PKG-1', level: 3 })
+    expect(packageHeading.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+    expect(
+      screen.getByRole('heading', { name: 'Summary of scale', level: 4 }).querySelector('svg'),
+    ).toBeNull()
     await selectDetailTab('Remarks')
     expect(await screen.findByText('Review note')).toBeInTheDocument()
     expectCardIcon('Remarks', true)
@@ -2282,7 +2318,7 @@ describe('Exemption and Federal Detail Document Actions', () => {
     expect(await screen.findByText('Review note')).toBeInTheDocument()
   })
 
-  it.each(['offers', 'documents', 'shipping'])(
+  it.each(['agent', 'offers', 'documents', 'shipping'])(
     'opens the Applicant tab when the saved tab is %s',
     async (savedTab) => {
       render(
@@ -2299,9 +2335,14 @@ describe('Exemption and Federal Detail Document Actions', () => {
         'aria-selected',
         'true',
       )
-      expect(screen.getByRole('heading', { name: 'Applicant', level: 2 })).toBeInTheDocument()
-      await selectDetailTab('Items')
-      expect(screen.getByRole('tab', { name: 'Items' })).toHaveAttribute('aria-selected', 'true')
+      expect(
+        screen.getByRole('heading', { name: 'Applicant details', level: 2 }),
+      ).toBeInTheDocument()
+      await selectDetailTab('Package and scale')
+      expect(screen.getByRole('tab', { name: 'Package and scale' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      )
     },
   )
 
@@ -2326,12 +2367,15 @@ describe('Exemption and Federal Detail Document Actions', () => {
     )
 
     expect(await screen.findByRole('tab', { name: 'Applicant' })).toBeInTheDocument()
-    expect(screen.queryByRole('tab', { name: 'Agent' })).not.toBeInTheDocument()
-    const ownerTile = screen
-      .getByRole('heading', { name: 'Applicant', level: 2 })
-      .closest('.cds--tile')
-    expect(ownerTile).toBeTruthy()
-    expect(within(ownerTile as HTMLElement).queryByText('O')).not.toBeInTheDocument()
+    const applicantTile = screen
+      .getByRole('heading', { name: 'Applicant details', level: 2 })
+      .closest('.cds--tile') as HTMLElement
+    expect(within(applicantTile).getByRole('region', { name: 'Owner' })).toBeInTheDocument()
+    expect(
+      within(applicantTile).queryByRole('region', { name: 'Agent information' }),
+    ).not.toBeInTheDocument()
+    expect(within(applicantTile).queryByText('Agent client')).not.toBeInTheDocument()
+    expect(within(applicantTile).queryByText('O')).not.toBeInTheDocument()
 
     await selectDetailTab('Application')
     expect(screen.getByRole('tab', { name: 'Application' })).toHaveAttribute(
@@ -2339,8 +2383,11 @@ describe('Exemption and Federal Detail Document Actions', () => {
       'true',
     )
     expect(await screen.findByText('FED-888')).toBeInTheDocument()
-    await selectDetailTab('Items')
-    expect(screen.getByRole('tab', { name: 'Items' })).toHaveAttribute('aria-selected', 'true')
+    await selectDetailTab('Package and scale')
+    expect(screen.getByRole('tab', { name: 'Package and scale' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
     await selectDetailTab('Remarks')
     expect(screen.getByRole('tab', { name: 'Remarks' })).toHaveAttribute('aria-selected', 'true')
   })
@@ -2608,7 +2655,7 @@ describe('Exemption and Federal Detail Document Actions', () => {
     await enterFederalStatusEditMode('Withdraw')
     await userEvent.type(screen.getByLabelText('Remark'), 'Awaiting withdrawal confirmation')
 
-    await userEvent.click(screen.getByRole('tab', { name: 'Items' }))
+    await userEvent.click(screen.getByRole('tab', { name: 'Package and scale' }))
     expect(await screen.findByRole('dialog', { name: 'Discard changes?' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
@@ -2619,10 +2666,13 @@ describe('Exemption and Federal Detail Document Actions', () => {
     expect(screen.getByText('Withdrawn', { selector: '.detail-field-value' })).toBeInTheDocument()
     expect(screen.getByLabelText('Remark')).toHaveValue('Awaiting withdrawal confirmation')
 
-    await userEvent.click(screen.getByRole('tab', { name: 'Items' }))
+    await userEvent.click(screen.getByRole('tab', { name: 'Package and scale' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Discard changes' }))
     await waitFor(() =>
-      expect(screen.getByRole('tab', { name: 'Items' })).toHaveAttribute('aria-selected', 'true'),
+      expect(screen.getByRole('tab', { name: 'Package and scale' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      ),
     )
     await selectDetailTab('Application')
     expect(screen.queryByLabelText('Status')).not.toBeInTheDocument()
@@ -2810,20 +2860,64 @@ describe('Exemption and Federal Detail Document Actions', () => {
 
     await screen.findByRole('heading', { name: 'Federal application FED-888', level: 1 })
 
-    await selectDetailTab('Items')
+    await selectDetailTab('Package and scale')
     expect(
-      await screen.findByText('No package has been recorded for this federal application.'),
+      await screen.findByRole('heading', { name: 'No packages for this application', level: 4 }),
     ).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'No packages found' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Summary of scale' })).not.toBeInTheDocument()
     expect(
-      screen.queryByRole('heading', { name: 'No scale details found' }),
-    ).not.toBeInTheDocument()
+      screen.getByText('No package has been created for this application.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Summary of scale' })).not.toBeInTheDocument()
+    expect(mockedFetchApplicationPackageDetails).not.toHaveBeenCalled()
 
     await selectDetailTab('Remarks')
     expect(
       await screen.findByRole('heading', { name: 'No remarks found', level: 2 }),
     ).toBeInTheDocument()
+  })
+
+  it('selects between federal packages when the application has more than one', async () => {
+    mockedFetchFederalApplicationDetail.mockResolvedValue({
+      ...federalDetail,
+      packages: ['PKG-1', 'PKG-2'],
+    })
+    const packageOneDetails = await mockedFetchApplicationPackageDetails('PKG-1')
+    mockedFetchApplicationPackageDetails.mockImplementation(async (packageNumber) => ({
+      ...packageOneDetails,
+      packageNumber,
+      volume: packageNumber === 'PKG-2' ? '7.0' : packageOneDetails.volume,
+    }))
+    const packageOneScales = await mockedFetchApplicationPackageScales('PKG-1')
+    mockedFetchApplicationPackageScales.mockImplementation(async (packageNumber) =>
+      packageNumber === 'PKG-2' ? [] : packageOneScales,
+    )
+
+    render(
+      <MemoryRouter initialEntries={['/federal/888']}>
+        <Routes>
+          <Route path="/federal/:applicationNumber" element={<FederalApplicationDetailsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    await selectDetailTab('Package and scale')
+    expect(await screen.findByRole('region', { name: 'Package PKG-1' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('combobox', { name: /Selected package/ }))
+    await userEvent.click(await screen.findByRole('option', { name: 'PKG-2' }))
+
+    const packageCard = await screen.findByRole('region', { name: 'Package PKG-2' })
+    const volumeField = within(packageCard)
+      .getByText('Volume (m³)', { selector: 'dt' })
+      .closest('.record-field') as HTMLElement
+    expect(within(volumeField).getByText('7.0')).toBeInTheDocument()
+    expect(within(packageCard).getByText('No scales yet.')).toBeInTheDocument()
+    const advertisingTile = screen
+      .getByRole('heading', { name: 'Advertising details', level: 2 })
+      .closest('.cds--tile') as HTMLElement
+    const totalPiecesField = within(advertisingTile)
+      .getByText('Total pieces')
+      .closest('.record-field') as HTMLElement
+    expect(within(totalPiecesField).getByText('12')).toBeInTheDocument()
   })
 
   it('does not present a federal remark lookup failure as an empty collection', async () => {
@@ -2908,24 +3002,35 @@ describe('Exemption and Federal Detail Document Actions', () => {
     })
   }, 20_000)
 
-  it('shows federal scale details as unavailable when a package lookup fails', async () => {
-    mockedFetchApplicationPackageScales.mockRejectedValue(new Error('Oracle unavailable'))
+  it.each(['details', 'scales'])(
+    'shows federal package details as unavailable when the package %s lookup fails',
+    async (failedLookup) => {
+      if (failedLookup === 'details') {
+        mockedFetchApplicationPackageDetails.mockRejectedValue(new Error('Oracle unavailable'))
+      } else {
+        mockedFetchApplicationPackageScales.mockRejectedValue(new Error('Oracle unavailable'))
+      }
 
-    render(
-      <MemoryRouter initialEntries={['/federal/888']}>
-        <Routes>
-          <Route path="/federal/:applicationNumber" element={<FederalApplicationDetailsPage />} />
-        </Routes>
-      </MemoryRouter>,
-    )
+      render(
+        <MemoryRouter initialEntries={['/federal/888']}>
+          <Routes>
+            <Route path="/federal/:applicationNumber" element={<FederalApplicationDetailsPage />} />
+          </Routes>
+        </MemoryRouter>,
+      )
 
-    await selectDetailTab('Items')
-    expect(await screen.findByText('Scale details unavailable')).toBeInTheDocument()
-    expect(
-      screen.getByText('Unable to retrieve federal application scale details.'),
-    ).toBeInTheDocument()
-    expect(screen.queryByText('No scale details found.')).not.toBeInTheDocument()
-  })
+      await selectDetailTab('Package and scale')
+      expect(await screen.findByText('Package details unavailable')).toBeInTheDocument()
+      expect(
+        screen.getByText('Unable to retrieve federal application package details.'),
+      ).toBeInTheDocument()
+      const totalPiecesField = screen
+        .getByText('Total pieces')
+        .closest('.record-field') as HTMLElement
+      expect(within(totalPiecesField).getByText('Not available')).toBeInTheDocument()
+      expect(screen.queryByRole('region', { name: 'Package PKG-1' })).not.toBeInTheDocument()
+    },
+  )
 
   it('shows federal remarks read-only without federal management authorization', async () => {
     mockedUseAuth.mockReturnValue(

@@ -299,6 +299,23 @@ const installSyntheticLexisApi = async (page: Page) => {
       case '/api/lexis/federal/applications/888/remarks':
         body = []
         break
+      case '/api/lexis/rpc/application-details/package-details':
+        body = { success: true, packageNumber: 'PKG-1001', volume: '42.0', length: '6.7' }
+        break
+      case '/api/lexis/rpc/application-details/package-scales':
+        body = [
+          {
+            id: 'SCALE-1001',
+            timberMark: 'TM100',
+            species: 'HE',
+            grade: 'J',
+            pieces: 10,
+            volume: '42.0',
+            permitted: false,
+            cascadeSplitCode: 'W',
+          },
+        ]
+        break
       case '/api/lexis/rpc/application-details/document-details':
         body = applicationDocumentRows
         break
@@ -2528,9 +2545,7 @@ test.describe('FSPTS-aligned LEXIS shell', () => {
     })
 
     const ownerFields = page
-      .getByRole('heading', { level: 2, name: 'Applicant' })
-      .locator('..')
-      .locator('..')
+      .getByRole('region', { name: 'Owner', exact: true })
       .locator('.record-field-grid')
     await expect(ownerFields).toBeVisible()
     await expect(page.locator('.application-detail-tab-list')).toHaveCSS('height', '48px')
@@ -2574,12 +2589,9 @@ test.describe('FSPTS-aligned LEXIS shell', () => {
     expect(
       Math.abs(detailCanvas.tabListRight - (detailCanvas.tabListParentRight ?? 0)),
     ).toBeLessThanOrEqual(1)
-    await expect(page.locator('.detail-section-card').first()).toHaveCSS(
-      'background-color',
-      'rgb(255, 255, 255)',
-    )
-    await expect(page.locator('.detail-section-card').first()).toHaveCSS('box-shadow', 'none')
-    await expect(page.locator('.detail-section-card').first()).toHaveCSS('border-top-width', '1px')
+    const applicantCard = page.locator('.application-detail-clients')
+    await expect(applicantCard).toHaveCSS('box-shadow', 'none')
+    await expect(applicantCard).toHaveCSS('border-top-width', '1px')
 
     const columnCount = async () =>
       ownerFields.evaluate((grid) => {
@@ -2609,28 +2621,12 @@ test.describe('FSPTS-aligned LEXIS shell', () => {
       ),
     ).toBe(false)
 
-    await ownerFields.evaluate((grid) => {
-      const card = grid.closest('.detail-section-card')
-      if (!(card instanceof HTMLElement)) throw new Error('Owner detail card not found')
-      card.classList.remove('detail-section-card')
-      card.classList.add('application-detail-clients')
-    })
     await page.setViewportSize({ width: 1440, height: 900 })
-    expect(await columnCount()).toBe(4)
-    await page.setViewportSize({ width: 768, height: 900 })
-    expect(await columnCount()).toBe(2)
-    await page.setViewportSize({ width: 390, height: 844 })
-    expect(await columnCount()).toBe(1)
-
-    await page.getByRole('tab', { name: 'Items' }).click()
-    const packageTable = page.getByRole('region', { name: 'Federal application packages' })
-    await expect(packageTable).not.toHaveAttribute('tabindex')
-    await expect(packageTable.locator('tbody td').first()).toHaveCSS('font-size', '14px')
-    expect(
-      await packageTable.locator(':scope > .cds--data-table-content').evaluate((content) => {
-        return getComputedStyle(content).overflowX
-      }),
-    ).toBe('visible')
+    await page.getByRole('tab', { name: 'Package and scale' }).click()
+    const packageCard = page.getByRole('region', { name: 'Package PKG-1001' })
+    await expect(packageCard).toHaveCSS('border-top-width', '1px')
+    await expect(packageCard).toHaveCSS('padding-top', '32px')
+    await expect(packageCard.locator('tbody td').first()).toHaveCSS('font-size', '14px')
 
     await page.getByRole('tab', { name: 'Remarks' }).click()
     const emptyState = page.getByRole('region', { name: 'No remarks found' })

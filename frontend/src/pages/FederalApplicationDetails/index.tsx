@@ -26,7 +26,7 @@ import {
   TextArea,
   Tile,
 } from '@carbon/react'
-import { Box, Chat, Enterprise, Result } from '@carbon/icons-react'
+import { Box, Chat, Enterprise, Result, Tree } from '@carbon/icons-react'
 import { useLocation, useParams } from 'react-router-dom'
 import ContentLoadingOverlay from '@/components/ContentLoadingOverlay'
 import DetailCardTitle from '@/components/DetailCardTitle'
@@ -41,7 +41,6 @@ import UnsavedChangesGuard from '@/components/UnsavedChangesGuard'
 import { useAuth } from '@/context/auth/useAuth'
 import { ActionResultNotification } from '../../components/ActionResultNotification'
 import type { FederalApplicationDetail } from '@/interfaces/LexisDetails'
-import { DetailFieldTile } from '../shared/DetailSections'
 import { displayValue } from '@/pages/shared/detail-page-utils'
 import { readDetailReturnTo } from '@/pages/shared/detail-navigation'
 import { RemarkTextArea } from '@/pages/shared/RemarkTextArea'
@@ -62,31 +61,29 @@ import {
   type FederalApplicationRemark,
 } from '@/service/federal-application-remarks-service'
 import {
+  fetchApplicationPackageDetails,
   fetchApplicationPackageScales,
-  type ApplicationPackageScaleRow,
 } from '@/service/provincial-application-items-service'
 import { formatBusinessDateTimeLabel, formatBusinessIsoDate } from '@/utils/date'
 import { fieldErrorText } from '@/utils/field-error'
 import { focusFirstInvalidFieldAfterRender } from '@/utils/focus'
-import { displayAuditIdentity, displayTableValue, formatPhoneNumber } from '@/utils/text'
+import { displayAuditIdentity, formatPhoneNumber } from '@/utils/text'
 import { requiredLabel } from '@/utils/required-label'
 import { requiredFieldError } from '@/pages/shared/create-form-utils'
 import { allowedFederalStatusTransitions, type FederalStatusTransition } from './status-transitions'
 import RequiredFieldsLegend from '@/components/RequiredFieldsLegend'
 import { displayVolume } from '@/utils/volume'
 import { saveFailureMessage } from '@/utils/http-error'
+import FederalApplicationPackages, {
+  type FederalApplicationPackage,
+} from './FederalApplicationPackages'
 
-type FederalApplicationScaleRow = ApplicationPackageScaleRow & {
-  packageNumber: string
-}
+type FederalApplicationDetailTabKey = 'owner' | 'application' | 'items' | 'remarks'
 
-type FederalApplicationDetailTabKey = 'owner' | 'agent' | 'application' | 'items' | 'remarks'
-
-// INTENTIONAL_LEGACY_DIVERGENCE(FEDERAL_RECORD_TABS): Federal records have no Offers, Documents
-// or Shipping details tab. A saved tab that is not listed here opens the first tab.
+// INTENTIONAL_LEGACY_DIVERGENCE(FEDERAL_RECORD_TABS): Federal records have no Agent, Offers,
+// Documents or Shipping details tab. A saved tab that is not listed here opens the first tab.
 const FEDERAL_APPLICATION_DETAIL_TAB_SLOTS: readonly FederalApplicationDetailTabKey[] = [
   'owner',
-  'agent',
   'application',
   'items',
   'remarks',
@@ -141,12 +138,54 @@ const splitServerErrors = <F extends string>(
   return { fieldErrors, otherErrors }
 }
 
-const applicantTypeLabel = (value: string | null | undefined): string => {
-  const normalizedValue = value?.trim().toUpperCase()
-  if (normalizedValue === 'A') return 'Agent'
-  if (normalizedValue === 'O') return 'Owner'
-  return value?.trim() ?? ''
+type FederalClientFieldsProps = {
+  clientLabel: string
+  locationLabel: string
+  contactName: string | null | undefined
+  companyName: string | null | undefined
+  clientNumber: string | null | undefined
+  clientLocationCode: string | null | undefined
+  context: FederalApplicationDetail['ownerClientContext']
 }
+
+/** An owner's or agent's contact, client and address rows. */
+const FederalClientFields = ({
+  clientLabel,
+  locationLabel,
+  contactName,
+  companyName,
+  clientNumber,
+  clientLocationCode,
+  context,
+}: FederalClientFieldsProps) => (
+  <RecordFieldGrid>
+    <RecordFieldRow>
+      <RecordField label="Contact name" value={contactName} />
+    </RecordFieldRow>
+    <RecordFieldRow>
+      <RecordField
+        label={clientLabel}
+        span="wide"
+        value={[companyName?.trim(), clientNumber?.trim()].filter(Boolean).join(' · ')}
+      />
+      <RecordField label={locationLabel} span="wide" value={clientLocationCode} />
+    </RecordFieldRow>
+    <RecordFieldRow>
+      <RecordField label="Address" span="wide" value={context?.address} />
+      <RecordField label="City" value={context?.city} />
+      <RecordField label="Province" value={context?.province} />
+    </RecordFieldRow>
+    <RecordFieldRow>
+      <RecordField label="Country" value={context?.country} />
+      <RecordField label="Postal code" value={context?.postalCode} />
+    </RecordFieldRow>
+    <RecordFieldRow>
+      <RecordField label="Phone number" value={formatPhoneNumber(context?.phone)} />
+      <RecordField label="Fax number" value={formatPhoneNumber(context?.fax)} />
+      <RecordField label="Email address" value={context?.email} />
+    </RecordFieldRow>
+  </RecordFieldGrid>
+)
 
 const FederalApplicationDetailsPage = () => {
   const { canPerform, defaultRoute } = useAuth()
@@ -159,8 +198,8 @@ const FederalApplicationDetailsPage = () => {
   const [detail, setDetail] = useState<FederalApplicationDetail | null>(null)
   const detailRef = useRef<FederalApplicationDetail | null>(null)
   const [remarkRows, setRemarkRows] = useState<FederalApplicationRemark[]>([])
-  const [scaleRows, setScaleRows] = useState<FederalApplicationScaleRow[]>([])
-  const [scaleErrorMessage, setScaleErrorMessage] = useState('')
+  const [packageRows, setPackageRows] = useState<FederalApplicationPackage[]>([])
+  const [packagesErrorMessage, setPackagesErrorMessage] = useState('')
   const [loading, setLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState('')
   const [remarksErrorMessage, setRemarksErrorMessage] = useState('')
@@ -228,10 +267,15 @@ const FederalApplicationDetailsPage = () => {
       : (remarkRows.find((remark) => remark.remarkId === editingRemarkId)?.remark ?? '')
   const remarkDraftDirty =
     canManageFederalRemarks && isEditingFederalRemarks && remarkDraft !== remarkBaseline
-  const hasAgent = currentDetail?.ownerApplicantType?.trim().toUpperCase() === 'A'
+  const ownerApplicantTypeCode = currentDetail?.ownerApplicantType?.trim().toUpperCase() ?? ''
+  const hasAgent = ownerApplicantTypeCode === 'A'
+  const ownerSectionTitle = ownerApplicantTypeCode === 'M' ? 'Ministerial' : 'Owner'
+  const applicationTotalPieces = packageRows.reduce(
+    (total, item) => total + item.scales.reduce((sum, row) => sum + row.pieces, 0),
+    0,
+  )
   const federalApplicationDetailTabs: FederalApplicationDetailTabKey[] = [
     'owner',
-    ...(hasAgent ? (['agent'] as const) : []),
     'application',
     'items',
     ...(canViewFederalRemarks ? (['remarks'] as const) : []),
@@ -257,8 +301,8 @@ const FederalApplicationDetailsPage = () => {
         setErrorMessage('Application number is missing from the route.')
         setDetail(null)
         setRemarkRows([])
-        setScaleRows([])
-        setScaleErrorMessage('')
+        setPackageRows([])
+        setPackagesErrorMessage('')
         setRemarksErrorMessage('')
         setActionResult(null)
         setLoading(false)
@@ -273,9 +317,9 @@ const FederalApplicationDetailsPage = () => {
       setRemarksErrorMessage('')
       if (!isRefreshingCurrentApplication) {
         setRemarkRows([])
-        setScaleRows([])
+        setPackageRows([])
       }
-      setScaleErrorMessage('')
+      setPackagesErrorMessage('')
       setActionResult(null)
       try {
         const response = await fetchFederalApplicationDetail(applicationNumber)
@@ -288,31 +332,32 @@ const FederalApplicationDetailsPage = () => {
         if (!response) {
           setErrorMessage(`No federal application found for ${applicationNumber}.`)
           setRemarkRows([])
-          setScaleRows([])
-          setScaleErrorMessage('')
+          setPackageRows([])
+          setPackagesErrorMessage('')
           setRemarksErrorMessage('')
           return
         }
 
-        const loadScaleRows = async () => {
+        const loadPackageRows = async () => {
           try {
-            const packageScaleRows = await Promise.all(
-              response.packages.map(async (packageNumber) =>
-                (await fetchApplicationPackageScales(packageNumber)).map((row) => ({
-                  ...row,
-                  packageNumber,
-                })),
-              ),
+            const packages = await Promise.all(
+              response.packages.map(async (packageNumber) => {
+                const [details, scales] = await Promise.all([
+                  fetchApplicationPackageDetails(packageNumber),
+                  fetchApplicationPackageScales(packageNumber),
+                ])
+                return { packageNumber, details, scales }
+              }),
             )
             if (isLatestRequest()) {
-              setScaleRows(packageScaleRows.flat())
-              setScaleErrorMessage('')
+              setPackageRows(packages)
+              setPackagesErrorMessage('')
             }
           } catch (error) {
             if (isLatestRequest()) {
               console.error(error)
-              setScaleRows([])
-              setScaleErrorMessage('Unable to retrieve federal application scale details.')
+              setPackageRows([])
+              setPackagesErrorMessage('Unable to retrieve federal application package details.')
             }
           }
         }
@@ -341,7 +386,7 @@ const FederalApplicationDetailsPage = () => {
           }
         }
 
-        await Promise.all([loadScaleRows(), loadRemarks()])
+        await Promise.all([loadPackageRows(), loadRemarks()])
       } catch (error) {
         if (isLatestRequest()) {
           console.error(error)
@@ -602,7 +647,7 @@ const FederalApplicationDetailsPage = () => {
     !remarksErrorMessage && remarkRows.length === 0 && !isEditingFederalRemarks
 
   return (
-    <Grid fullWidth className="default-grid detail-page-grid">
+    <Grid fullWidth className="default-grid detail-page-grid application-record-detail">
       <Column sm={4} md={8} lg={16}>
         <DetailBreadcrumb
           label={fallbackReturnTo.label}
@@ -704,255 +749,113 @@ const FederalApplicationDetailsPage = () => {
                 className="application-tabs__list application-detail-tab-list"
               >
                 <Tab renderIcon={Enterprise}>Applicant</Tab>
-                {hasAgent && <Tab renderIcon={Enterprise}>Agent</Tab>}
                 <Tab renderIcon={Result}>Application</Tab>
-                <Tab renderIcon={Box}>Items</Tab>
+                <Tab renderIcon={Box}>Package and scale</Tab>
                 {canViewFederalRemarks && <Tab renderIcon={Chat}>Remarks</Tab>}
               </TabList>
               <TabPanels>
                 <TabPanel className="application-detail-tab-panel">
                   <Grid fullWidth className="application-detail-tab-grid">
                     <Column sm={4} md={8} lg={16}>
-                      <DetailFieldTile
-                        title="Applicant"
-                        icon={<Enterprise size={24} aria-hidden="true" />}
-                        fields={[
-                          [
-                            {
-                              label: 'Contact name',
-                              value: displayValue(detail.ownerContactName),
-                            },
-                            {
-                              label: 'Applicant type',
-                              value: displayValue(applicantTypeLabel(detail.ownerApplicantType)),
-                            },
-                          ],
-                          [
-                            {
-                              label: 'Client',
-                              span: 'wide',
-                              value: displayValue(
-                                [detail.ownerCompanyName?.trim(), detail.ownerClientNumber?.trim()]
-                                  .filter(Boolean)
-                                  .join(' · '),
-                              ),
-                            },
-                            {
-                              label: 'Client location',
-                              value: displayValue(detail.ownerClientLocationCode),
-                              span: 'wide',
-                            },
-                          ],
-                          [
-                            {
-                              label: 'Address',
-                              value: displayValue(detail.ownerClientContext?.address),
-                              span: 'wide',
-                            },
-                            {
-                              label: 'City',
-                              value: displayValue(detail.ownerClientContext?.city),
-                            },
-                            {
-                              label: 'Province',
-                              value: displayValue(detail.ownerClientContext?.province),
-                            },
-                          ],
-                          [
-                            {
-                              label: 'Country',
-                              value: displayValue(detail.ownerClientContext?.country),
-                            },
-                            {
-                              label: 'Postal code',
-                              value: displayValue(detail.ownerClientContext?.postalCode),
-                            },
-                          ],
-                          [
-                            {
-                              label: 'Phone number',
-                              value: displayValue(
-                                formatPhoneNumber(detail.ownerClientContext?.phone),
-                              ),
-                            },
-                            {
-                              label: 'Fax number',
-                              value: displayValue(
-                                formatPhoneNumber(detail.ownerClientContext?.fax),
-                              ),
-                            },
-                            {
-                              label: 'Email address',
-                              value: displayValue(detail.ownerClientContext?.email),
-                            },
-                          ],
-                        ]}
-                      />
+                      <Tile className="application-detail-section application-detail-clients">
+                        <div className="detail-section-card__header">
+                          <DetailCardTitle icon={Enterprise}>Applicant details</DetailCardTitle>
+                        </div>
+                        <section aria-label={ownerSectionTitle}>
+                          <h3 className="detail-section-subtitle">{ownerSectionTitle}</h3>
+                          <FederalClientFields
+                            clientLabel="Client"
+                            locationLabel="Client location"
+                            contactName={detail.ownerContactName}
+                            companyName={detail.ownerCompanyName}
+                            clientNumber={detail.ownerClientNumber}
+                            clientLocationCode={detail.ownerClientLocationCode}
+                            context={detail.ownerClientContext}
+                          />
+                        </section>
+                        {hasAgent && (
+                          <>
+                            <hr className="application-applicant-divider" />
+                            <section aria-label="Agent information">
+                              <h3 className="detail-section-subtitle">Agent information</h3>
+                              <FederalClientFields
+                                clientLabel="Agent client"
+                                locationLabel="Agent location"
+                                contactName={detail.agentContactName}
+                                companyName={detail.agentCompanyName}
+                                clientNumber={detail.agentClientNumber}
+                                clientLocationCode={detail.agentClientLocationCode}
+                                context={detail.agentClientContext}
+                              />
+                            </section>
+                          </>
+                        )}
+                      </Tile>
                     </Column>
                   </Grid>
                 </TabPanel>
 
-                {hasAgent && (
-                  <TabPanel className="application-detail-tab-panel">
-                    <Grid fullWidth className="application-detail-tab-grid">
-                      <Column sm={4} md={8} lg={16}>
-                        <DetailFieldTile
-                          title="Agent"
-                          icon={<Enterprise size={24} aria-hidden="true" />}
-                          fields={[
-                            [
-                              {
-                                label: 'Contact name',
-                                value: displayValue(detail.agentContactName),
-                              },
-                            ],
-                            [
-                              {
-                                label: 'Client',
-                                span: 'wide',
-                                value: displayValue(
-                                  [
-                                    detail.agentCompanyName?.trim(),
-                                    detail.agentClientNumber?.trim(),
-                                  ]
-                                    .filter(Boolean)
-                                    .join(' · '),
-                                ),
-                              },
-                              {
-                                label: 'Client location',
-                                value: displayValue(detail.agentClientLocationCode),
-                                span: 'wide',
-                              },
-                            ],
-                            [
-                              {
-                                label: 'Address',
-                                value: displayValue(detail.agentClientContext?.address),
-                                span: 'wide',
-                              },
-                              {
-                                label: 'City',
-                                value: displayValue(detail.agentClientContext?.city),
-                              },
-                              {
-                                label: 'Province',
-                                value: displayValue(detail.agentClientContext?.province),
-                              },
-                            ],
-                            [
-                              {
-                                label: 'Country',
-                                value: displayValue(detail.agentClientContext?.country),
-                              },
-                              {
-                                label: 'Postal code',
-                                value: displayValue(detail.agentClientContext?.postalCode),
-                              },
-                            ],
-                            [
-                              {
-                                label: 'Phone number',
-                                value: displayValue(
-                                  formatPhoneNumber(detail.agentClientContext?.phone),
-                                ),
-                              },
-                              {
-                                label: 'Fax number',
-                                value: displayValue(
-                                  formatPhoneNumber(detail.agentClientContext?.fax),
-                                ),
-                              },
-                              {
-                                label: 'Email address',
-                                value: displayValue(detail.agentClientContext?.email),
-                              },
-                            ],
-                          ]}
-                        />
-                      </Column>
-                    </Grid>
-                  </TabPanel>
-                )}
-
                 <TabPanel className="application-detail-tab-panel">
                   <Grid fullWidth className="application-detail-tab-grid">
                     <Column sm={4} md={8} lg={16}>
-                      <DetailFieldTile
-                        title="Application"
-                        icon={<Result size={24} aria-hidden="true" />}
-                        headerAction={
-                          canMutateFederalApplication &&
-                          statusTransitions.length > 0 &&
-                          !isEditingFederalStatus ? (
-                            <HStack gap={4}>
-                              {statusTransitions.map((transition) => (
-                                <Button
-                                  key={transition.code}
-                                  ref={sections.editButtonRef(statusSectionFor(transition))}
-                                  kind="tertiary"
-                                  size="md"
-                                  onClick={() =>
-                                    sections.startEditing(statusSectionFor(transition), () => {
-                                      setStatusRemark('')
-                                      resetStatusFieldErrors()
-                                      setActionResult(withoutActionError)
-                                    })
-                                  }
-                                >
-                                  {transition.actionLabel}
-                                </Button>
-                              ))}
-                            </HStack>
-                          ) : undefined
-                        }
-                        fields={[
-                          [
-                            {
-                              label: 'Region',
-                              value: displayValue(detail.region),
-                              span: 'wide',
-                            },
-                            {
-                              label: 'Product type',
-                              value: displayValue(detail.productType),
-                            },
-                          ],
-                          [
-                            {
-                              label: 'Application date',
-                              value: displayValue(detail.applicationDate),
-                            },
-                            {
-                              label: 'Received date',
-                              value: displayValue(detail.receivedDate),
-                            },
-                            {
-                              label: 'List date',
-                              value: displayValue(detail.listingDate),
-                            },
-                          ],
-                          [
-                            {
-                              label: 'Federal application number',
-                              value: displayValue(detail.federalApplicationNumber),
-                            },
-                            {
-                              label: 'Status',
-                              value: (
+                      <Tile className="application-detail-section application-detail-summary">
+                        <div className="detail-section-card__header">
+                          <DetailCardTitle icon={Result}>Application details</DetailCardTitle>
+                          {canMutateFederalApplication &&
+                            statusTransitions.length > 0 &&
+                            !isEditingFederalStatus && (
+                              <HStack gap={4}>
+                                {statusTransitions.map((transition) => (
+                                  <Button
+                                    key={transition.code}
+                                    ref={sections.editButtonRef(statusSectionFor(transition))}
+                                    kind="tertiary"
+                                    size="md"
+                                    onClick={() =>
+                                      sections.startEditing(statusSectionFor(transition), () => {
+                                        setStatusRemark('')
+                                        resetStatusFieldErrors()
+                                        setActionResult(withoutActionError)
+                                      })
+                                    }
+                                  >
+                                    {transition.actionLabel}
+                                  </Button>
+                                ))}
+                              </HStack>
+                            )}
+                        </div>
+                        <RecordFieldGrid>
+                          <RecordFieldRow>
+                            <RecordField label="Region" span="wide" value={detail.region} />
+                            <RecordField label="Product type" value={detail.productType} />
+                          </RecordFieldRow>
+                          <RecordFieldRow>
+                            <RecordField label="Application date" value={detail.applicationDate} />
+                            <RecordField label="Received date" value={detail.receivedDate} />
+                            <RecordField label="List date" value={detail.listingDate} />
+                          </RecordFieldRow>
+                          <RecordFieldRow>
+                            <RecordField
+                              label="Federal application number"
+                              value={detail.federalApplicationNumber}
+                            />
+                            <RecordField
+                              label="Status"
+                              value={
                                 <StatusTag
                                   status={detail.statusDescription ?? detail.statusCode ?? ''}
                                   fallbackLabel="Not provided"
                                 />
-                              ),
-                            },
-                            {
-                              label: 'Author',
-                              value: displayAuditIdentity(detail.author),
-                            },
-                          ],
-                        ]}
-                      />
+                              }
+                            />
+                            <RecordField
+                              label="Author"
+                              value={displayAuditIdentity(detail.author)}
+                            />
+                          </RecordFieldRow>
+                        </RecordFieldGrid>
+                      </Tile>
                       {canMutateFederalApplication && editingStatusTransition && (
                         <Tile ref={sections.sectionRef(statusSectionFor(editingStatusTransition))}>
                           <DetailCardTitle icon={Result}>Update federal status</DetailCardTitle>
@@ -1007,118 +910,50 @@ const FederalApplicationDetailsPage = () => {
                 <TabPanel className="application-detail-tab-panel">
                   <Grid fullWidth className="application-detail-tab-grid">
                     <Column sm={4} md={8} lg={16}>
-                      <DetailFieldTile
-                        title="Items"
-                        icon={<Box size={24} aria-hidden="true" />}
-                        fields={[
-                          [
-                            {
-                              label: 'Location of logs',
-                              value: displayValue(detail.logLocation),
-                            },
-                          ],
-                          [
-                            {
-                              label: 'Age class',
-                              value: displayValue(detail.ageClass),
-                            },
-                          ],
-                          [
-                            {
-                              label: 'Average log volume (m³)',
-                              value: displayVolume(detail.averageLogVolume),
-                            },
-                            {
-                              label: 'Application volume (m³)',
-                              value: displayVolume(detail.applicationVolume),
-                            },
-                          ],
-                          [
-                            {
-                              label: 'Species and end use sort',
-                              value: displayValue(detail.endUse),
-                            },
-                          ],
-                        ]}
-                      />
-                    </Column>
-                    <Column sm={4} md={8} lg={16}>
-                      <Tile>
-                        <DetailCardTitle icon={Box}>Packages</DetailCardTitle>
-                        {detail.packages.length > 0 ? (
-                          <TableFrame ariaLabel="Federal application packages">
-                            <Table size="md" useZebraStyles>
-                              <TableHead>
-                                <TableRow>
-                                  <TableHeader>Package number</TableHeader>
-                                </TableRow>
-                              </TableHead>
-                              <TableBody>
-                                {detail.packages.map((item) => (
-                                  <TableRow key={item}>
-                                    <TableCell>{item}</TableCell>
-                                  </TableRow>
-                                ))}
-                              </TableBody>
-                            </Table>
-                          </TableFrame>
-                        ) : (
-                          <p className="detail-empty-message">
-                            No package has been recorded for this federal application.
-                          </p>
-                        )}
+                      <Tile className="application-detail-section application-detail-summary">
+                        <div className="detail-section-card__header">
+                          <DetailCardTitle icon={Tree}>Advertising details</DetailCardTitle>
+                        </div>
+                        <RecordFieldGrid>
+                          <RecordFieldRow>
+                            <RecordField label="Location of logs" value={detail.logLocation} />
+                          </RecordFieldRow>
+                          <RecordFieldRow>
+                            <RecordField label="Age class" value={detail.ageClass} />
+                          </RecordFieldRow>
+                          <RecordFieldRow>
+                            <RecordField
+                              label="Average log volume (m³)"
+                              value={displayVolume(detail.averageLogVolume)}
+                            />
+                            <RecordField
+                              label="Application volume (m³)"
+                              value={displayVolume(detail.applicationVolume)}
+                            />
+                          </RecordFieldRow>
+                          <RecordFieldRow>
+                            <RecordField label="Species and end use sort" value={detail.endUse} />
+                          </RecordFieldRow>
+                          <RecordFieldRow>
+                            <RecordField
+                              label="Total pieces"
+                              value={
+                                packagesErrorMessage
+                                  ? 'Not available'
+                                  : applicationTotalPieces.toLocaleString()
+                              }
+                            />
+                          </RecordFieldRow>
+                        </RecordFieldGrid>
                       </Tile>
                     </Column>
-                    {/* INTENTIONAL_LEGACY_DIVERGENCE(PACKAGE_FIRST_ITEMS_WORKFLOW):
-                        Suppress dependent Summary of scale content until a package exists. */}
-                    {detail.packages.length > 0 && (
-                      <Column sm={4} md={8} lg={16}>
-                        <Tile>
-                          <h2 className="detail-tile-title">Summary of scale</h2>
-                          {scaleErrorMessage ? (
-                            <EmptyState
-                              title="Scale details unavailable"
-                              description={scaleErrorMessage}
-                              headingLevel={3}
-                              role="alert"
-                            />
-                          ) : scaleRows.length > 0 ? (
-                            <TableFrame ariaLabel="Federal application scale details">
-                              <Table size="md" useZebraStyles>
-                                <TableHead>
-                                  <TableRow>
-                                    <TableHeader>Package</TableHeader>
-                                    <TableHeader>Timber mark</TableHeader>
-                                    <TableHeader>Pieces</TableHeader>
-                                    <TableHeader>Species</TableHeader>
-                                    <TableHeader>Grade</TableHeader>
-                                    <TableHeader>Volume (m³)</TableHeader>
-                                  </TableRow>
-                                </TableHead>
-                                <TableBody>
-                                  {scaleRows.map((row) => (
-                                    <TableRow key={`${row.packageNumber}-${row.id}`}>
-                                      <TableCell>{row.packageNumber}</TableCell>
-                                      <TableCell>{displayTableValue(row.timberMark)}</TableCell>
-                                      <TableCell>{row.pieces.toLocaleString()}</TableCell>
-                                      <TableCell>{displayTableValue(row.species)}</TableCell>
-                                      <TableCell>{displayTableValue(row.grade)}</TableCell>
-                                      <TableCell>{displayVolume(row.volume)}</TableCell>
-                                    </TableRow>
-                                  ))}
-                                </TableBody>
-                              </Table>
-                            </TableFrame>
-                          ) : (
-                            <EmptyState
-                              title="No scale details found"
-                              description="No scale details are recorded for this federal application."
-                              headingLevel={3}
-                            />
-                          )}
-                        </Tile>
-                      </Column>
-                    )}
+                    <Column sm={4} md={8} lg={16}>
+                      <FederalApplicationPackages
+                        key={applicationNumber}
+                        packages={packageRows}
+                        errorMessage={packagesErrorMessage}
+                      />
+                    </Column>
                   </Grid>
                 </TabPanel>
 

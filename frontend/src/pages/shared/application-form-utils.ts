@@ -36,6 +36,18 @@ export const clientLocationKey = (clientNumber: string, locationCode: string): s
 export const isSelectableClientLocation = (location: ApplicationClientLocation): boolean =>
   location.locationCode !== '0'
 
+/** A scale row's cascade split code as its scale type: C (coast), I (interior) or "-". */
+export const displayScaleType = (cascadeSplitCode: string): string => {
+  switch (cascadeSplitCode.trim().toUpperCase()) {
+    case 'W':
+      return 'C'
+    case 'E':
+      return 'I'
+    default:
+      return '-'
+  }
+}
+
 /** A client as "NAME (ACRONYM) · number"; the number stands alone until the name loads. */
 export const clientDisplayName = (
   clientData: ApplicationClientData | null,

@@ -478,11 +478,12 @@ final class LexisApiAuthorizationRules {
               APPLICATION_DETAILS_RPC_ACTIONS,
               "/api/lexis/applicationDetailsRPC",
               "/api/lexis/applicationDetailsRPC.do"),
-          // Federal details reuse only the package scale read. The controller verifies the
-          // package's parent application before returning data.
+          // Federal details reuse only the package and package scale reads. The controller
+          // verifies the package's parent application before returning data.
           anyAction(
               HttpMethod.GET,
               List.of(ACTION_APPLICATION_DETAILS, ACTION_FEDERAL_APPLICATION_DETAILS),
+              "/api/lexis/rpc/application-details/package-details",
               "/api/lexis/rpc/application-details/package-scales"),
           action(
               HttpMethod.GET,
