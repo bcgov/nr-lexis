@@ -4510,6 +4510,9 @@ public class OraclePermitDetailsRpcService implements PermitDetailsRpcService {
     if (attachingScales.isEmpty()) {
       return false;
     }
+    if (auditsARowAnEarlierRecalcRefreshed(permitNumber, attachingScales)) {
+      return true;
+    }
     List<ScaleFeeKeyRow> feeKeys =
         new ArrayList<>(repository.findScaleFeeKeysByPermitNumber(permitNumber));
     for (ScaleMutationRow scale : attachingScales) {
@@ -4522,6 +4525,26 @@ public class OraclePermitDetailsRpcService implements PermitDetailsRpcService {
               scale.packageNumber()));
     }
     return PermitRpcRepository.sharesFeeKey(feeKeys);
+  }
+
+  /**
+   * True when a row after the first is already on the permit, or repeats an earlier row. Legacy's
+   * earlier recalc refreshed that row before its UPDATE_SCALE copied it to the audit table.
+   */
+  private static boolean auditsARowAnEarlierRecalcRefreshed(
+      Long permitNumber, List<ScaleMutationRow> attachingScales) {
+    Set<String> earlierRows = new HashSet<>();
+    for (int index = 0; index < attachingScales.size(); index++) {
+      ScaleMutationRow scale = attachingScales.get(index);
+      String writeKey = PermitRpcRepository.scaleDetailWriteKey(scale.scaleDetailId());
+      if (index > 0
+          && (permitNumber.equals(scale.exportPermitDetailNumber())
+              || earlierRows.contains(writeKey))) {
+        return true;
+      }
+      earlierRows.add(writeKey);
+    }
+    return false;
   }
 
   private static ScaleMutationRecord scalePermitAssignment(

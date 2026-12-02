@@ -8423,6 +8423,22 @@ class OraclePermitDetailsRpcServiceTest {
   }
 
   @Test
+  void updateScaleSelectionShouldRecalcAfterEveryRowWhenALaterRowIsAlreadyOnThePermit() {
+    stubScaleSelection();
+    ScaleMutationRow reincluded =
+        scaleMutation("102", 1000456L, "PKG-903", 7000123L, Timestamp.valueOf("2026-01-01 10:00:00"));
+    when(repository.findScaleMutationById("102")).thenReturn(Optional.of(reincluded));
+    stubFeeRecalcAfterEveryRowWrites();
+
+    // Legacy's recalc for row 101 refreshes row 102 before its UPDATE_SCALE copies it to the audit.
+    var result =
+        service.updateScaleSelection(7000123L, List.of("101", "102"), List.of(), "idir\\jsmith");
+
+    assertThat(result.success()).isTrue();
+    verifyFeeRecalcAfterEveryRow(7000123L, "101", "102");
+  }
+
+  @Test
   void updateScaleSelectionShouldKeepAPaddedStoredIdApartFromTheIncomingRow() {
     stubScaleSelection();
     ScaleMutationRow incoming =
