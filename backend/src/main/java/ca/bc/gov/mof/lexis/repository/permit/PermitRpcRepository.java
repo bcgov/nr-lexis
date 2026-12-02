@@ -636,17 +636,18 @@ public class PermitRpcRepository extends OracleRepositorySupport {
     }
 
     Timestamp now = new Timestamp(System.currentTimeMillis());
-    if (jdbcTemplate.update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, scaleDetailIdKey) != 1
-        || jdbcTemplate.update(
-                ScaleDetailWriteQueries.UPDATE_SCALE_ROW,
-                ps -> {
-                  bindScaleUpdateValues(ps, 1, record, normalizedUpdateUserId, now);
-                  ps.setString(ScaleDetailWriteQueries.UPDATE_SCALE_ROW_ID_INDEX, scaleDetailIdKey);
-                })
-            != 1) {
+    // UPDATE_SCALE checks the row exists first (NO_DATA_FOUND); its update after the audit copy is
+    // unchecked.
+    if (jdbcTemplate.update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, scaleDetailIdKey) != 1) {
       throw new DataRetrievalFailureException(
           "Scale detail " + scaleDetailIdKey + " was not found for its update.");
     }
+    jdbcTemplate.update(
+        ScaleDetailWriteQueries.UPDATE_SCALE_ROW,
+        ps -> {
+          bindScaleUpdateValues(ps, 1, record, normalizedUpdateUserId, now);
+          ps.setString(ScaleDetailWriteQueries.UPDATE_SCALE_ROW_ID_INDEX, scaleDetailIdKey);
+        });
     return true;
   }
 
