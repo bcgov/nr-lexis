@@ -8419,6 +8419,25 @@ class OraclePermitDetailsRpcServiceTest {
   }
 
   @Test
+  void updateScaleSelectionShouldKeepAPaddedStoredIdApartFromTheIncomingRow() {
+    stubScaleSelection();
+    ScaleMutationRow incoming =
+        scaleMutation("42", 1000456L, "PKG-903", null, Timestamp.valueOf("2026-01-01 10:00:00"));
+    when(repository.findScaleMutationById("42")).thenReturn(Optional.of(incoming));
+    // Oracle's VARCHAR2 key tells '42 ' and '42' apart, so they are two rows sharing a fee key.
+    when(repository.findScaleFeeKeysByPermitNumber(7000123L))
+        .thenReturn(List.of(feeKeyOf(sameFeeKeyAs(incoming, "42 "))));
+    stubFeeRecalcAfterEveryRowWrites();
+
+    var result =
+        service.updateScaleSelection(
+            7000123L, List.of("101", "102", "42"), List.of(), "idir\\jsmith");
+
+    assertThat(result.success()).isTrue();
+    verifyFeeRecalcAfterEveryRow(7000123L, "101", "102", "42");
+  }
+
+  @Test
   void updateScaleSelectionShouldNotCountAReincludedOrRemovedRowAsAFeeKeyCollision() {
     stubScaleSelection();
     Timestamp entryTimestamp = Timestamp.valueOf("2026-01-01 10:00:00");

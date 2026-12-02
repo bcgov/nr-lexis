@@ -513,12 +513,40 @@ class PermitRpcRepositoryTest {
         "103", "TM3", 7L, 12.5d, "PKG-903", "HE", "A", 7000123L,
         "idir\\entry", Timestamp.valueOf("2026-01-01 10:00:00"));
 
-    assertThat(
-            new PermitRpcRepository(jdbcTemplate)
-                .updateScaleDetailWithoutFeeRecalc(record, "idir\\jsmith"))
-        .isFalse();
+    // UPDATE_SCALE raises NO_DATA_FOUND for a missing row, so the save fails the same way.
+    assertThatThrownBy(
+            () ->
+                new PermitRpcRepository(jdbcTemplate)
+                    .updateScaleDetailWithoutFeeRecalc(record, "idir\\jsmith"))
+        .isInstanceOf(DataRetrievalFailureException.class);
     verify(jdbcTemplate, never())
         .update(eq(ScaleDetailWriteQueries.UPDATE_SCALE_ROW), any(PreparedStatementSetter.class));
+  }
+
+  @Test
+  void scaleUpdateWithoutFeeRecalcShouldFailWhenTheRowIsGoneBeforeItsUpdate() {
+    when(jdbcTemplate.update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, "42")).thenReturn(1);
+    when(jdbcTemplate.update(
+            eq(ScaleDetailWriteQueries.UPDATE_SCALE_ROW), any(PreparedStatementSetter.class)))
+        .thenReturn(0);
+    var record = new PermitRpcRepository.ScaleMutationRecord(
+        "00042", "TM3", 7L, 12.5d, "PKG-903", "HE", "A", 7000123L,
+        "idir\\entry", Timestamp.valueOf("2026-01-01 10:00:00"));
+
+    assertThatThrownBy(
+            () ->
+                new PermitRpcRepository(jdbcTemplate)
+                    .updateScaleDetailWithoutFeeRecalc(record, "idir\\jsmith"))
+        .isInstanceOf(DataRetrievalFailureException.class);
+  }
+
+  @Test
+  void scaleDetailWriteKeyShouldBeTheIdTheDirectWriteMatches() {
+    assertThat(PermitRpcRepository.scaleDetailWriteKey("00042")).isEqualTo("42");
+    assertThat(PermitRpcRepository.scaleDetailWriteKey(" 42 ")).isEqualTo("42");
+    assertThat(PermitRpcRepository.scaleDetailWriteKey("4X")).isNull();
+    assertThat(PermitRpcRepository.scaleDetailWriteKey(" ")).isNull();
+    assertThat(PermitRpcRepository.scaleDetailWriteKey(null)).isNull();
   }
 
   @Test

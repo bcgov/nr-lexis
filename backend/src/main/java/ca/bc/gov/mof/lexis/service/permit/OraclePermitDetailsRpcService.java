@@ -4498,16 +4498,18 @@ public class OraclePermitDetailsRpcService implements PermitDetailsRpcService {
     if (attachingScales.size() < 2) {
       return false;
     }
+    // Stored rows by their exact ID, incoming rows by the ID their write matches, so two physical
+    // rows never merge into one here.
     Map<String, FeeRecalcKey> keyByScaleId = new HashMap<>();
     for (ScaleFeeKeyRow row : repository.findScaleFeeKeysByPermitNumber(permitNumber)) {
       keyByScaleId.put(
-          trimToNull(row.scaleDetailId()),
+          row.scaleDetailId(),
           FeeRecalcKey.of(
               row.timberMark(), row.exportSpeciesCode(), row.exportGradeCode(), row.packageNumber()));
     }
     for (ScaleMutationRow scale : attachingScales) {
       keyByScaleId.put(
-          trimToNull(scale.scaleDetailId()),
+          PermitRpcRepository.scaleDetailWriteKey(scale.scaleDetailId()),
           FeeRecalcKey.of(
               scale.timberMark(),
               scale.exportSpeciesCode(),
