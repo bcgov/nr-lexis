@@ -4498,6 +4498,9 @@ public class OraclePermitDetailsRpcService implements PermitDetailsRpcService {
     if (attachingScales.size() < 2) {
       return false;
     }
+    if (auditsARowAnEarlierRecalcRefreshed(permitNumber, attachingScales)) {
+      return true;
+    }
     // Stored rows by their exact ID, incoming rows by the ID their write matches, so two physical
     // rows never merge into one here.
     Map<String, FeeRecalcKey> keyByScaleId = new HashMap<>();
@@ -4517,6 +4520,26 @@ public class OraclePermitDetailsRpcService implements PermitDetailsRpcService {
               scale.packageNumber()));
     }
     return new HashSet<>(keyByScaleId.values()).size() < keyByScaleId.size();
+  }
+
+  /**
+   * True when a row after the first is already on the permit, or repeats an earlier row. Legacy's
+   * earlier recalc refreshed that row before its UPDATE_SCALE copied it to the audit table.
+   */
+  private static boolean auditsARowAnEarlierRecalcRefreshed(
+      Long permitNumber, List<ScaleMutationRow> attachingScales) {
+    Set<String> earlierRows = new HashSet<>();
+    for (int index = 0; index < attachingScales.size(); index++) {
+      ScaleMutationRow scale = attachingScales.get(index);
+      String writeKey = PermitRpcRepository.scaleDetailWriteKey(scale.scaleDetailId());
+      if (index > 0
+          && (permitNumber.equals(scale.exportPermitDetailNumber())
+              || earlierRows.contains(writeKey))) {
+        return true;
+      }
+      earlierRows.add(writeKey);
+    }
+    return false;
   }
 
   /** Trimmed, so keys Oracle compares as different can only match here, never the reverse. */
