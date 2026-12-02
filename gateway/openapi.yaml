@@ -106,7 +106,7 @@ paths:
             schema:
               type: string
               format: xml
-            description: SOAP 1.2 is accepted with the same `isValidApplication` payload.
+              description: SOAP 1.2 is accepted with the same `isValidApplication` payload.
       responses:
         "200":
           description: The legacy checks completed; inspect `errors` for invalid values.
@@ -138,12 +138,12 @@ paths:
               schema:
                 type: string
                 format: xml
-              description: SOAP 1.1 `isValidApplicationResponse` using the legacy bean contract.
+                description: SOAP 1.1 `isValidApplicationResponse` using the legacy bean contract.
             application/soap+xml:
               schema:
                 type: string
                 format: xml
-              description: SOAP 1.2 `isValidApplicationResponse` using the legacy bean contract.
+                description: SOAP 1.2 `isValidApplicationResponse` using the legacy bean contract.
         "400":
           description: The JSON, raw XML, or SOAP request body is missing or malformed.
         "401":
