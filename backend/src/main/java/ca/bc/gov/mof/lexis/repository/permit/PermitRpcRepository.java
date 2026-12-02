@@ -662,17 +662,18 @@ public class PermitRpcRepository extends OracleRepositorySupport {
     }
 
     Timestamp now = new Timestamp(System.currentTimeMillis());
-    if (jdbcTemplate.update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, scaleDetailIdKey) != 1
-        || jdbcTemplate.update(
-                ScaleDetailWriteQueries.UPDATE_SCALE_ROW,
-                ps -> {
-                  bindScaleUpdateValues(ps, 1, record, normalizedUpdateUserId, now);
-                  ps.setString(ScaleDetailWriteQueries.UPDATE_SCALE_ROW_ID_INDEX, scaleDetailIdKey);
-                })
-            != 1) {
+    // UPDATE_SCALE checks the row exists first (NO_DATA_FOUND); its update after the audit copy is
+    // unchecked.
+    if (jdbcTemplate.update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, scaleDetailIdKey) != 1) {
       throw new DataRetrievalFailureException(
           "Scale detail " + scaleDetailIdKey + " was not found for its update.");
     }
+    jdbcTemplate.update(
+        ScaleDetailWriteQueries.UPDATE_SCALE_ROW,
+        ps -> {
+          bindScaleUpdateValues(ps, 1, record, normalizedUpdateUserId, now);
+          ps.setString(ScaleDetailWriteQueries.UPDATE_SCALE_ROW_ID_INDEX, scaleDetailIdKey);
+        });
     return true;
   }
 
@@ -697,18 +698,23 @@ public class PermitRpcRepository extends OracleRepositorySupport {
    */
   public static boolean sharesFeeKey(List<ScaleFeeKeyRow> rows) {
     Map<String, List<String>> keyByScaleId = new HashMap<>();
-    int newRows = 0;
+    List<List<String>> newRowKeys = new ArrayList<>();
     for (ScaleFeeKeyRow row : rows) {
-      String scaleDetailId = row.scaleDetailId();
-      keyByScaleId.put(
-          scaleDetailId == null ? "new-" + newRows++ : scaleDetailId,
+      List<String> feeKey =
           Arrays.asList(
               trimToNull(row.timberMark()),
               trimToNull(row.exportSpeciesCode()),
               trimToNull(row.exportGradeCode()),
-              trimToNull(row.packageNumber())));
+              trimToNull(row.packageNumber()));
+      if (row.scaleDetailId() == null) {
+        newRowKeys.add(feeKey);
+      } else {
+        keyByScaleId.put(row.scaleDetailId(), feeKey);
+      }
     }
-    return new HashSet<>(keyByScaleId.values()).size() < keyByScaleId.size();
+    List<List<String>> feeKeys = new ArrayList<>(keyByScaleId.values());
+    feeKeys.addAll(newRowKeys);
+    return new HashSet<>(feeKeys).size() < feeKeys.size();
   }
 
   public List<ScaleFeeKeyRow> findScaleFeeKeysByPermitNumber(Long permitNumber) {

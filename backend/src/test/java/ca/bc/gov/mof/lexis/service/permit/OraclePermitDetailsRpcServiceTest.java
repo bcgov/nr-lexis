@@ -8423,6 +8423,25 @@ class OraclePermitDetailsRpcServiceTest {
   }
 
   @Test
+  void updateScaleSelectionShouldRecalcAfterEveryRowWhenTwoRowsWriteTheSameId() {
+    stubScaleSelection();
+    Timestamp entryTimestamp = Timestamp.valueOf("2026-01-01 10:00:00");
+    when(repository.findScaleMutationById("42"))
+        .thenReturn(Optional.of(scaleMutation("42", 1000456L, "PKG-903", null, entryTimestamp)));
+    when(repository.findScaleMutationById("00042"))
+        .thenReturn(Optional.of(scaleMutation("00042", 1000456L, "PKG-903", null, entryTimestamp)));
+    stubFeeRecalcAfterEveryRowWrites();
+
+    // Both rows' writes bind 42, as main's UPDATE_SCALE call does, so legacy's per-row order stays.
+    var result =
+        service.updateScaleSelection(
+            7000123L, List.of("101", "102", "42", "00042"), List.of(), "idir\\jsmith");
+
+    assertThat(result.success()).isTrue();
+    verifyFeeRecalcAfterEveryRow(7000123L, "101", "102", "42", "00042");
+  }
+
+  @Test
   void updateScaleSelectionShouldRecalcAfterEveryRowWhenALaterRowIsAlreadyOnThePermit() {
     stubScaleSelection();
     ScaleMutationRow reincluded =

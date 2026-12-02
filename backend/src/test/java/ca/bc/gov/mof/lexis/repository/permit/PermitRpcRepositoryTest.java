@@ -524,7 +524,7 @@ class PermitRpcRepositoryTest {
   }
 
   @Test
-  void scaleUpdateWithoutFeeRecalcShouldFailWhenTheRowIsGoneBeforeItsUpdate() {
+  void scaleUpdateWithoutFeeRecalcShouldNotCheckTheUpdateAfterTheAuditCopyLikeUpdateScale() {
     when(jdbcTemplate.update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, "42")).thenReturn(1);
     when(jdbcTemplate.update(
             eq(ScaleDetailWriteQueries.UPDATE_SCALE_ROW), any(PreparedStatementSetter.class)))
@@ -533,11 +533,10 @@ class PermitRpcRepositoryTest {
         "00042", "TM3", 7L, 12.5d, "PKG-903", "HE", "A", 7000123L,
         "idir\\entry", Timestamp.valueOf("2026-01-01 10:00:00"));
 
-    assertThatThrownBy(
-            () ->
-                new PermitRpcRepository(jdbcTemplate)
-                    .updateScaleDetailWithoutFeeRecalc(record, "idir\\jsmith"))
-        .isInstanceOf(DataRetrievalFailureException.class);
+    assertThat(
+            new PermitRpcRepository(jdbcTemplate)
+                .updateScaleDetailWithoutFeeRecalc(record, "idir\\jsmith"))
+        .isTrue();
   }
 
   @Test
@@ -744,6 +743,14 @@ class PermitRpcRepositoryTest {
     assertThat(
             PermitRpcRepository.sharesFeeKey(
                 List.of(stored, new PermitRpcRepository.ScaleFeeKeyRow(" 91", "TM9 ", "HE", "A", "PKG-903  "))))
+        .isTrue();
+    // A stored ID that looks like a placeholder never absorbs a new row.
+    assertThat(
+            PermitRpcRepository.sharesFeeKey(
+                List.of(
+                    new PermitRpcRepository.ScaleFeeKeyRow("new-0", "TM9", "HE", "A", "PKG-903"),
+                    new PermitRpcRepository.ScaleFeeKeyRow("8", "TM9", "HE", "A", "PKG-903"),
+                    new PermitRpcRepository.ScaleFeeKeyRow(null, "TM7", "HE", "A", "PKG-904"))))
         .isTrue();
     // Oracle's VARCHAR2 key tells '90 ' and '90' apart, so they are two rows sharing a fee key.
     assertThat(
