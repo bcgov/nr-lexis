@@ -42,6 +42,7 @@ import { useAuth } from '@/context/auth/useAuth'
 import { ActionResultNotification } from '../../components/ActionResultNotification'
 import type { FederalApplicationDetail } from '@/interfaces/LexisDetails'
 import { displayValue } from '@/pages/shared/detail-page-utils'
+import { clientDisplayName, clientLocationLabel } from '@/pages/shared/application-form-utils'
 import { readDetailReturnTo } from '@/pages/shared/detail-navigation'
 import { RemarkTextArea } from '@/pages/shared/RemarkTextArea'
 import { storedRemarkLengthError } from '@/pages/shared/remark-storage'
@@ -166,9 +167,16 @@ const FederalClientFields = ({
       <RecordField
         label={clientLabel}
         span="wide"
-        value={[companyName?.trim(), clientNumber?.trim()].filter(Boolean).join(' · ')}
+        value={clientDisplayName(
+          { companyName: companyName ?? '', clientAcronym: context?.clientAcronym ?? '' },
+          clientNumber ?? '',
+        )}
       />
-      <RecordField label={locationLabel} span="wide" value={clientLocationCode} />
+      <RecordField
+        label={locationLabel}
+        span="wide"
+        value={clientLocationLabel(clientLocationCode ?? '', context?.locationName ?? '')}
+      />
     </RecordFieldRow>
     <RecordFieldRow>
       <RecordField label="Address" span="wide" value={context?.address} />

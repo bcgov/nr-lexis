@@ -188,7 +188,9 @@ public class FederalApplicationOracleService implements FederalApplicationServic
                     data.country(),
                     data.phone(),
                     data.fax(),
-                    data.email()))
+                    data.email(),
+                    data.clientAcronym(),
+                    data.locationName()))
         .orElse(null);
   }
 

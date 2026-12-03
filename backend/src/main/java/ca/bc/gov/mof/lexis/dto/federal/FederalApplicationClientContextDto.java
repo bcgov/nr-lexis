@@ -8,4 +8,6 @@ public record FederalApplicationClientContextDto(
     String country,
     String phone,
     String fax,
-    String email) {}
+    String email,
+    String clientAcronym,
+    String locationName) {}

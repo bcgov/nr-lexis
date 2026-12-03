@@ -211,6 +211,8 @@ const federalDetail: FederalApplicationDetail = {
     phone: '2505550101',
     fax: '2505550102',
     email: 'owner@example.test',
+    clientAcronym: 'OWNCO',
+    locationName: 'Victoria Yard',
   },
   agentClientNumber: '00011234',
   agentClientLocationCode: '01',
@@ -2147,7 +2149,8 @@ describe('Exemption and Federal Detail Document Actions', () => {
     expect(
       within(ownerSection).getByRole('heading', { name: 'Owner', level: 3 }),
     ).toBeInTheDocument()
-    expect(within(ownerSection).getByText('Owner Company · 00021234')).toBeInTheDocument()
+    expect(within(ownerSection).getByText('Owner Company (OWNCO) · 00021234')).toBeInTheDocument()
+    expect(within(ownerSection).getByText('01 - Victoria Yard')).toBeInTheDocument()
     expect(within(ownerSection).getByText('Client')).toBeInTheDocument()
     expect(within(ownerSection).getByText('Client location')).toBeInTheDocument()
     expect(within(applicantTile).queryByText('Company name')).not.toBeInTheDocument()

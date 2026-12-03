@@ -50,7 +50,7 @@ export const displayScaleType = (cascadeSplitCode: string): string => {
 
 /** A client as "NAME (ACRONYM) · number"; the number stands alone until the name loads. */
 export const clientDisplayName = (
-  clientData: ApplicationClientData | null,
+  clientData: Pick<ApplicationClientData, 'companyName' | 'clientAcronym'> | null,
   clientNumber: string,
 ): string => {
   const name = clientData?.companyName?.trim() ?? ''
