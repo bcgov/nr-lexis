@@ -70,6 +70,8 @@ const reviewRow = (applicationNumber: string, overrides = {}) => ({
   speciesEndUse: 'LOG',
   listingDate: '2026-02-01',
   status: 'New',
+  ownerClientNumber: '00001012',
+  agentClientNumber: '',
   region: 'RSC',
   showInfoIcon: false,
   ...overrides,
@@ -90,6 +92,8 @@ const reviewResponse = pageOf([
     speciesEndUse: 'LUM',
     listingDate: '2026-02-26',
     status: 'Pending',
+    ownerClientNumber: '00016245',
+    agentClientNumber: '00146711',
     region: 'RWC',
   }),
 ])
@@ -520,8 +524,8 @@ describe('Application review', () => {
 
       expect(screen.getByText('Searching')).toBeInTheDocument()
       const skeleton = screen.getByRole('table', { name: 'Searching' })
-      // Application, Status, volume, species, List date, Region and Actions; no selection column.
-      expect(within(skeleton).getAllByRole('columnheader')).toHaveLength(7)
+      // Application, Status, owner, agent, volume, species, List date, Region and Actions; no selection column.
+      expect(within(skeleton).getAllByRole('columnheader')).toHaveLength(9)
       expect(container.querySelectorAll('.legacy-search-table-toolbar')).toHaveLength(1)
     })
 
@@ -538,7 +542,7 @@ describe('Application review', () => {
       await waitFor(() => expect(mockedSearchApplicationReviews).toHaveBeenCalledTimes(1))
 
       const skeleton = screen.getByRole('table', { name: 'Searching' })
-      expect(within(skeleton).getAllByRole('columnheader')).toHaveLength(6)
+      expect(within(skeleton).getAllByRole('columnheader')).toHaveLength(8)
     })
 
     it('shows the count in the toolbar and the pagination only', async () => {
@@ -602,6 +606,8 @@ describe('Application review', () => {
       expect(headers).toEqual([
         'Application',
         'Status',
+        'Owner client number',
+        'Agent client number',
         'Application volume (m³)',
         'Species end use sort',
         'List date',
@@ -611,6 +617,8 @@ describe('Application review', () => {
       expect(screen.queryByRole('button', { name: 'Status' })).not.toBeInTheDocument()
       expect(within(rowOf('1000456')).getByText('Pending')).toBeVisible()
       expect(within(rowOf('1000456')).getByText('RWC')).toBeVisible()
+      expect(within(rowOf('1000456')).getByText('00016245')).toBeVisible()
+      expect(within(rowOf('1000456')).getByText('00146711')).toBeVisible()
       expect(screen.getByText('1.0')).toBeInTheDocument()
       expect(screen.getByText('1,212.0')).toBeInTheDocument()
     })

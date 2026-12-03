@@ -1149,6 +1149,8 @@ class ApplicationReviewOracleServiceTest {
         "Hemlock / Lumber",
         listingDate,
         "Pending",
+        "00001012",
+        "00016245",
         "R2",
         true);
   }

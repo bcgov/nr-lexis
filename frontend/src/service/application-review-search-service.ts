@@ -22,6 +22,8 @@ type BackendApplicationReviewSearchResult = {
   speciesEndUse: string
   listingDate: string
   status: string
+  ownerClientNumber: string | null
+  agentClientNumber: string | null
   region: string
   showInfoIcon: boolean
 }
@@ -86,6 +88,8 @@ const mapBackendReviewRow = (
   speciesEndUse: row.speciesEndUse ?? '',
   listingDate: row.listingDate ?? '',
   status: row.status ?? '',
+  ownerClientNumber: row.ownerClientNumber ?? '',
+  agentClientNumber: row.agentClientNumber ?? '',
   region: row.region ?? '',
   showInfoIcon: Boolean(row.showInfoIcon),
 })

@@ -28,6 +28,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -55,6 +56,9 @@ public class ApplicationReviewRepository extends OracleRepositorySupport {
         ES.ADVERTISING_DATE,
         EEA.EXPORT_APPLICATION_STATUS_CODE,
         EASC.DESCRIPTION AS STATUS_DESCRIPTION,
+        EEA.EXPORT_APPLICANT_TYPE_CODE,
+        EEA.OWNER_CLIENT_NUMBER,
+        EEA.AGENT_CLIENT_NUMBER,
         OU.ORG_UNIT_CODE AS REGION_CODE,
         OU.ORG_UNIT_NAME AS REGION,
         CASE
@@ -473,6 +477,7 @@ public class ApplicationReviewRepository extends OracleRepositorySupport {
   }
 
   private ReviewSearchRow toReviewSearchRow(ResultSet rs) {
+    String ownerClientNumber = getString(rs, "OWNER_CLIENT_NUMBER");
     return new ReviewSearchRow(
         getLong(rs, "APPLICATION_NUMBER"),
         firstNonNull(
@@ -482,8 +487,22 @@ public class ApplicationReviewRepository extends OracleRepositorySupport {
         getLong(rs, "ORG_UNIT_NO"),
         getLocalDate(rs, "ADVERTISING_DATE"),
         firstNonNull(getString(rs, "STATUS_DESCRIPTION"), getString(rs, "EXPORT_APPLICATION_STATUS_CODE")),
+        ownerClientNumber,
+        recordedAgentClientNumber(
+            getString(rs, "EXPORT_APPLICANT_TYPE_CODE"),
+            getString(rs, "AGENT_CLIENT_NUMBER"),
+            ownerClientNumber),
         firstNonNull(getString(rs, "REGION_CODE"), getString(rs, "REGION")),
         "Y".equalsIgnoreCase(getString(rs, "SHOW_INFO_ICON")));
+  }
+
+  // Legacy also stores the owner in AGENT_CLIENT_NUMBER on owner applications.
+  private static String recordedAgentClientNumber(
+      String applicantTypeCode, String agentClientNumber, String ownerClientNumber) {
+    return "A".equalsIgnoreCase(applicantTypeCode)
+            && !Objects.equals(agentClientNumber, ownerClientNumber)
+        ? agentClientNumber
+        : null;
   }
 
   private ApplicationReviewSearchResultDto toSearchResult(
@@ -494,6 +513,8 @@ public class ApplicationReviewRepository extends OracleRepositorySupport {
         speciesEndUseSort,
         row.listingDate(),
         row.status(),
+        row.ownerClientNumber(),
+        row.agentClientNumber(),
         row.region(),
         row.showInfoIcon());
   }
@@ -1008,6 +1029,8 @@ public class ApplicationReviewRepository extends OracleRepositorySupport {
       Long orgUnitNo,
       LocalDate listingDate,
       String status,
+      String ownerClientNumber,
+      String agentClientNumber,
       String region,
       boolean showInfoIcon) {}
 
