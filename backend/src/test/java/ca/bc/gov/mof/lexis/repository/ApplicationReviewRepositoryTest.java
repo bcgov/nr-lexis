@@ -303,6 +303,35 @@ class ApplicationReviewRepositoryTest {
     assertThat(repository.countCalls()).isZero();
   }
 
+  @ParameterizedTest
+  @CsvSource({
+    "A, 00001012, 00016245, 00016245",
+    "O, 00001012, 00001012, ",
+    "A, 00001012, 00001012, ",
+  })
+  void searchShouldShowOwnerAndOnlyARecordedAgentClientNumber(
+      String applicantTypeCode,
+      String ownerClientNumber,
+      String agentClientNumber,
+      String expectedAgentClientNumber) {
+    TestApplicationReviewRepository repository =
+        new TestApplicationReviewRepository(
+            List.of(
+                new ReviewRowInput(
+                    900101L,
+                    "H",
+                    1903L,
+                    applicantTypeCode,
+                    ownerClientNumber,
+                    agentClientNumber)));
+
+    ApplicationReviewSearchResultDto result =
+        repository.search(emptyCriteria(null, 0, 10)).getContent().get(0);
+
+    assertThat(result.ownerClientNumber()).isEqualTo(ownerClientNumber);
+    assertThat(result.agentClientNumber()).isEqualTo(expectedAgentClientNumber);
+  }
+
   @Test
   void searchShouldDeriveLegacySpeciesEndUseSortInsteadOfUsingProductType() {
     ParityApplicationReviewRepository repository =
@@ -1131,7 +1160,17 @@ class ApplicationReviewRepositoryTest {
 
   private record EndUseInput(String speciesCode, String endUseCode) {}
 
-  private record ReviewRowInput(Long applicationNumber, String productTypeCode, Long orgUnitNo) {}
+  private record ReviewRowInput(
+      Long applicationNumber,
+      String productTypeCode,
+      Long orgUnitNo,
+      String applicantTypeCode,
+      String ownerClientNumber,
+      String agentClientNumber) {
+    ReviewRowInput(Long applicationNumber, String productTypeCode, Long orgUnitNo) {
+      this(applicationNumber, productTypeCode, orgUnitNo, "O", "00001012", "00001012");
+    }
+  }
 
   private static ResultSet newReviewResultSet(ReviewRowInput row) {
     try {
@@ -1143,6 +1182,9 @@ class ApplicationReviewRepositoryTest {
       when(resultSet.getLong("ORG_UNIT_NO")).thenReturn(row.orgUnitNo());
       when(resultSet.getString("STATUS_DESCRIPTION")).thenReturn("New");
       when(resultSet.getString("REGION_CODE")).thenReturn("RNO");
+      when(resultSet.getString("EXPORT_APPLICANT_TYPE_CODE")).thenReturn(row.applicantTypeCode());
+      when(resultSet.getString("OWNER_CLIENT_NUMBER")).thenReturn(row.ownerClientNumber());
+      when(resultSet.getString("AGENT_CLIENT_NUMBER")).thenReturn(row.agentClientNumber());
       return resultSet;
     } catch (SQLException ex) {
       throw new AssertionError(ex);

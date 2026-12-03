@@ -16,6 +16,8 @@ export type ApplicationReviewSearchItem = {
   speciesEndUse: string
   listingDate: string
   status: string
+  ownerClientNumber: string
+  agentClientNumber: string
   region: string
   showInfoIcon: boolean
 }

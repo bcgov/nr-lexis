@@ -134,6 +134,8 @@ const RESULT_COLUMNS: {
 }[] = [
   { id: 'applicationNumber', label: 'Application', sortField: 'applicationNumber' },
   { id: 'status', label: 'Status' },
+  { id: 'ownerClientNumber', label: 'Owner client number' },
+  { id: 'agentClientNumber', label: 'Agent client number' },
   { id: 'volume', label: 'Application volume (m³)' },
   { id: 'speciesEndUse', label: 'Species end use sort' },
   { id: 'listingDate', label: 'List date', sortField: 'listingDate' },
@@ -1110,6 +1112,8 @@ const ProvincialReviewPage = () => {
                       <TableCell>
                         <StatusTag status={row.status} />
                       </TableCell>
+                      <TableCell>{displayTableValue(row.ownerClientNumber)}</TableCell>
+                      <TableCell>{displayTableValue(row.agentClientNumber)}</TableCell>
                       <TableCell>{displayTableValue(formatVolume(row.volume))}</TableCell>
                       <TableCell>{displayTableValue(row.speciesEndUse)}</TableCell>
                       <TableCell className="legacy-search-table-date">
