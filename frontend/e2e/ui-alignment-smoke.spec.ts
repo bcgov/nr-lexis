@@ -2624,11 +2624,12 @@ test.describe('FSPTS-aligned LEXIS shell', () => {
 
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.getByRole('tab', { name: 'Package and scale' }).click()
-    const packageCard = page.getByRole('region', { name: 'Package PKG-1001' })
+    const packageCard = page.getByRole('region', { name: 'Package PKG-1001', exact: true })
     await expect(packageCard).toHaveCSS('border-top-width', '1px')
     await expect(packageCard).toHaveCSS('padding-top', '32px')
     await expect(packageCard.locator('tbody td').first()).toHaveCSS('font-size', '14px')
 
+    await page.setViewportSize({ width: 390, height: 844 })
     await page.getByRole('tab', { name: 'Remarks' }).click()
     const emptyState = page.getByRole('region', { name: 'No remarks found' })
     await expect(emptyState).toHaveCSS('min-height', '320px')
