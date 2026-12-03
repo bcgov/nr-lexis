@@ -9,6 +9,8 @@ import static org.assertj.core.groups.Tuple.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -21,6 +23,7 @@ import ca.bc.gov.mof.lexis.repository.reference.LexisCodeQueries;
 import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.sql.CallableStatement;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -36,6 +39,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.jdbc.core.CallableStatementCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.PreparedStatementSetter;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -440,9 +444,127 @@ class PermitRpcRepositoryTest {
   }
 
   @Test
-  void boicScaleInsertShouldBindAndVerifyTheExactPackageKey() throws Exception {
-    stubCursorProcedure("{ call LEXIS_GROUP_9.INSERT_SCALE_DETAIL(?,?,?,?,?,?,?,?,?,?,?,?,?) }", 13);
-    when(resultSet.next()).thenReturn(true, false, true, false);
+  void scaleUpdateWithoutFeeRecalcShouldCopyTheAuditRowThenBindUpdateScaleValues()
+      throws Exception {
+    PreparedStatement preparedStatement = mock(PreparedStatement.class);
+    when(jdbcTemplate.update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, "103")).thenReturn(1);
+    when(jdbcTemplate.update(
+            eq(ScaleDetailWriteQueries.UPDATE_SCALE_ROW), any(PreparedStatementSetter.class)))
+        .thenAnswer(
+            invocation -> {
+              ((PreparedStatementSetter) invocation.getArgument(1)).setValues(preparedStatement);
+              return 1;
+            });
+    Timestamp entryTimestamp = Timestamp.valueOf("2026-01-01 10:00:00");
+    var record = new PermitRpcRepository.ScaleMutationRecord(
+        "103", "TM3", 7L, 12.5d, "PKG-903  ", "HE", "A", 7000123L,
+        "idir\\entry", entryTimestamp);
+
+    assertThat(
+            new PermitRpcRepository(jdbcTemplate)
+                .updateScaleDetailWithoutFeeRecalc(record, "idir\\jsmith"))
+        .isTrue();
+
+    // UPDATE_SCALE takes the audit ID from the scale sequence, not the scale audit sequence.
+    assertThat(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW)
+        .contains("THE.EXPORT_SCALE_DETAIL_SEQ.NEXTVAL")
+        .doesNotContain("EXPORT_SCALE_AUDIT_SEQ");
+    var order = inOrder(jdbcTemplate);
+    order.verify(jdbcTemplate).update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, "103");
+    order.verify(jdbcTemplate)
+        .update(eq(ScaleDetailWriteQueries.UPDATE_SCALE_ROW), any(PreparedStatementSetter.class));
+    verify(preparedStatement).setLong(1, 7000123L);
+    verify(preparedStatement).setString(2, "TM3");
+    verify(preparedStatement).setLong(3, 7L);
+    verify(preparedStatement).setDouble(4, 12.5d);
+    verify(preparedStatement).setString(5, "PKG-903  ");
+    verify(preparedStatement).setString(6, "HE");
+    verify(preparedStatement).setString(7, "A");
+    verify(preparedStatement).setString(8, "idir\\entry");
+    verify(preparedStatement).setTimestamp(9, entryTimestamp);
+    verify(preparedStatement).setString(10, "idir\\jsmith");
+    verify(preparedStatement).setTimestamp(eq(11), any(Timestamp.class));
+    verify(preparedStatement).setString(12, "103");
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void scaleFeeKeysShouldReadEachRowOnThePermitAsStored() throws Exception {
+    when(resultSet.getString("EXPORT_SCALE_DETAIL_ID")).thenReturn("103");
+    when(resultSet.getString("TIMBER_MARK")).thenReturn("TM3");
+    when(resultSet.getString("EXPORT_SPECIES_CODE")).thenReturn("HE");
+    when(resultSet.getString("EXPORT_GRADE_CODE")).thenReturn("A");
+    when(resultSet.getString("PACKAGE_NUMBER")).thenReturn("PKG-903  ");
+    when(jdbcTemplate.query(
+            eq(ScaleDetailWriteQueries.SCALE_FEE_KEYS_ON_PERMIT), any(RowMapper.class), eq(7000123L)))
+        .thenAnswer(
+            invocation ->
+                List.of(((RowMapper<?>) invocation.getArgument(1)).mapRow(resultSet, 0)));
+
+    assertThat(new PermitRpcRepository(jdbcTemplate).findScaleFeeKeysByPermitNumber(7000123L))
+        .containsExactly(
+            new PermitRpcRepository.ScaleFeeKeyRow("103", "TM3", "HE", "A", "PKG-903  "));
+  }
+
+  @Test
+  void scaleUpdateWithoutFeeRecalcShouldFailForAMissingRow() {
+    when(jdbcTemplate.update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, "103")).thenReturn(0);
+    var record = new PermitRpcRepository.ScaleMutationRecord(
+        "103", "TM3", 7L, 12.5d, "PKG-903", "HE", "A", 7000123L,
+        "idir\\entry", Timestamp.valueOf("2026-01-01 10:00:00"));
+
+    // UPDATE_SCALE raises NO_DATA_FOUND for a missing row, so the save fails the same way.
+    assertThatThrownBy(
+            () ->
+                new PermitRpcRepository(jdbcTemplate)
+                    .updateScaleDetailWithoutFeeRecalc(record, "idir\\jsmith"))
+        .isInstanceOf(DataRetrievalFailureException.class);
+    verify(jdbcTemplate, never())
+        .update(eq(ScaleDetailWriteQueries.UPDATE_SCALE_ROW), any(PreparedStatementSetter.class));
+  }
+
+  @Test
+  void scaleUpdateWithoutFeeRecalcShouldNotCheckTheUpdateAfterTheAuditCopyLikeUpdateScale() {
+    when(jdbcTemplate.update(ScaleDetailWriteQueries.INSERT_SCALE_AUDIT_ROW, "42")).thenReturn(1);
+    when(jdbcTemplate.update(
+            eq(ScaleDetailWriteQueries.UPDATE_SCALE_ROW), any(PreparedStatementSetter.class)))
+        .thenReturn(0);
+    var record = new PermitRpcRepository.ScaleMutationRecord(
+        "00042", "TM3", 7L, 12.5d, "PKG-903", "HE", "A", 7000123L,
+        "idir\\entry", Timestamp.valueOf("2026-01-01 10:00:00"));
+
+    assertThat(
+            new PermitRpcRepository(jdbcTemplate)
+                .updateScaleDetailWithoutFeeRecalc(record, "idir\\jsmith"))
+        .isTrue();
+  }
+
+  @Test
+  void scaleDetailWriteKeyShouldBeTheIdTheDirectWriteMatches() {
+    assertThat(PermitRpcRepository.scaleDetailWriteKey("00042")).isEqualTo("42");
+    assertThat(PermitRpcRepository.scaleDetailWriteKey(" 42 ")).isEqualTo("42");
+    assertThat(PermitRpcRepository.scaleDetailWriteKey("4X")).isNull();
+    assertThat(PermitRpcRepository.scaleDetailWriteKey(" ")).isNull();
+    assertThat(PermitRpcRepository.scaleDetailWriteKey(null)).isNull();
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void boicScaleInsertShouldWriteTheRowRecalculateThePermitOnceAndVerifyTheExactPackageKey()
+      throws Exception {
+    PreparedStatement insert = mock(PreparedStatement.class);
+    when(jdbcTemplate.queryForObject(ScaleDetailWriteQueries.NEXT_SCALE_DETAIL_ID, Long.class))
+        .thenReturn(103L);
+    stubPermitFeeKeys(new PermitRpcRepository.ScaleFeeKeyRow("90", "TM9", "HE", "A", "PKG-903  "));
+    when(jdbcTemplate.update(
+            eq(ScaleDetailWriteQueries.INSERT_SCALE_ROW), any(PreparedStatementSetter.class)))
+        .thenAnswer(
+            invocation -> {
+              ((PreparedStatementSetter) invocation.getArgument(1)).setValues(insert);
+              return 1;
+            });
+    stubFeeRecalculation();
+    stubScaleRowReadBack("103");
     when(resultSet.getString(anyString())).thenReturn(null);
     when(resultSet.getLong(anyString())).thenReturn(0L);
     when(resultSet.getString("EXPORT_SCALE_DETAIL_ID")).thenReturn("103");
@@ -456,7 +578,233 @@ class PermitRpcRepositoryTest {
 
     assertThat(repository.insertBoicScaleDetail(record)).isPresent();
     assertThat(repository.insertBoicScaleDetail(record)).isEmpty();
-    verify(callableStatement, org.mockito.Mockito.times(2)).setString(8, "PKG-903  ");
+
+    // INSERT_SCALE_DETAIL's binds, with the sequence ID first as text.
+    verify(insert, org.mockito.Mockito.times(2)).setString(1, "103");
+    verify(insert, org.mockito.Mockito.times(2)).setString(2, "TM3");
+    verify(insert, org.mockito.Mockito.times(2)).setLong(3, 7L);
+    verify(insert, org.mockito.Mockito.times(2)).setDouble(4, 12.5d);
+    verify(insert, org.mockito.Mockito.times(2)).setString(5, "idir\\jsmith");
+    verify(insert, org.mockito.Mockito.times(2)).setNull(7, Types.VARCHAR);
+    verify(insert, org.mockito.Mockito.times(2)).setNull(8, Types.TIMESTAMP);
+    verify(insert, org.mockito.Mockito.times(2)).setString(9, "PKG-903  ");
+    verify(insert, org.mockito.Mockito.times(2)).setLong(12, 7000123L);
+    verify(insert, org.mockito.Mockito.times(2)).setNull(13, Types.NUMERIC);
+    verify(insert, org.mockito.Mockito.times(2)).setNull(14, Types.NUMERIC);
+    var order = inOrder(jdbcTemplate);
+    order.verify(jdbcTemplate)
+        .update(eq(ScaleDetailWriteQueries.INSERT_SCALE_ROW), any(PreparedStatementSetter.class));
+    order.verify(jdbcTemplate)
+        .query(
+            eq(PermitFeeRecalculator.RECALCULATION_SQL),
+            any(PreparedStatementSetter.class),
+            any(RowMapper.class));
+    order.verify(jdbcTemplate)
+        .query(eq(ScaleDetailWriteQueries.SCALE_ROW_BY_ID), any(RowMapper.class), eq("103"));
+  }
+
+  @Test
+  void boicScaleInsertShouldFailWhenTheInsertedRowCannotBeReadBack() throws Exception {
+    when(jdbcTemplate.queryForObject(ScaleDetailWriteQueries.NEXT_SCALE_DETAIL_ID, Long.class))
+        .thenReturn(103L);
+    stubPermitFeeKeys();
+    when(jdbcTemplate.update(
+            eq(ScaleDetailWriteQueries.INSERT_SCALE_ROW), any(PreparedStatementSetter.class)))
+        .thenReturn(1);
+    stubFeeRecalculation();
+    stubScaleRowReadBack("103");
+    when(resultSet.getString(anyString())).thenReturn(null);
+    when(resultSet.getLong(anyString())).thenReturn(0L);
+    when(resultSet.getString("EXPORT_SCALE_DETAIL_ID")).thenReturn("103");
+    when(resultSet.getString("MF")).thenThrow(new SQLException("read failed"));
+    var record = new PermitRpcRepository.BoicScaleMutationRecord(
+        "TM3", 7L, 12.5d, "PKG-903", "HE", "A", 1000999L, 7000123L, null,
+        "idir\\jsmith", Timestamp.valueOf("2026-01-01 10:00:00"));
+
+    // The procedure path fails the insert on this read, so the direct path must too.
+    assertThatThrownBy(() -> new PermitRpcRepository(jdbcTemplate).insertBoicScaleDetail(record))
+        .isInstanceOf(DataRetrievalFailureException.class);
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void permitUpdateWithTheTwoElevenDateShouldRecalculateFeesInTheAppWhenTheProcedureWould()
+      throws Exception {
+    stubPermitUpdateProcedure();
+    PreparedStatement condition = mock(PreparedStatement.class);
+    when(jdbcTemplate.query(
+            eq(PermitRpcRepository.PERMIT_FEES_NEED_RECALCULATION),
+            any(PreparedStatementSetter.class),
+            any(org.springframework.jdbc.core.ResultSetExtractor.class)))
+        .thenAnswer(
+            invocation -> {
+              ((PreparedStatementSetter) invocation.getArgument(1)).setValues(condition);
+              return 1;
+            });
+    stubPermitFeeKeys(
+        new PermitRpcRepository.ScaleFeeKeyRow("90", "TM9", "HE", "A", "PKG-903"),
+        new PermitRpcRepository.ScaleFeeKeyRow("91", "TM9", "HE", "B", "PKG-903"));
+    stubFeeRecalculation();
+    PermitRpcRepository repository = new PermitRpcRepository(jdbcTemplate);
+
+    assertThat(
+            repository.updatePermitDetail(
+                permitUpdateRow(), "idir\\jsmith", LocalDate.of(2024, 6, 27)))
+        .isTrue();
+
+    // The procedure gets no 2-11 date, so it skips its own recalc.
+    verify(callableStatement).setNull(38, Types.TIMESTAMP);
+    Timestamp applicationDate = Timestamp.valueOf(LocalDate.of(2026, 4, 2).atStartOfDay());
+    Timestamp twoElevenDate = Timestamp.valueOf(LocalDate.of(2024, 6, 27).atStartOfDay());
+    verify(condition).setDouble(1, 12.5d);
+    verify(condition).setTimestamp(2, applicationDate);
+    verify(condition).setTimestamp(3, twoElevenDate);
+    verify(condition).setDouble(4, 1.5d);
+    verify(condition).setString(7, "US");
+    verify(condition).setLong(10, 7000123L);
+    var order = inOrder(jdbcTemplate);
+    order.verify(jdbcTemplate)
+        .query(
+            eq(PermitRpcRepository.PERMIT_FEES_NEED_RECALCULATION),
+            any(PreparedStatementSetter.class),
+            any(org.springframework.jdbc.core.ResultSetExtractor.class));
+    order.verify(jdbcTemplate).execute(anyString(), any(CallableStatementCallback.class));
+    order.verify(jdbcTemplate)
+        .query(
+            eq(PermitFeeRecalculator.RECALCULATION_SQL),
+            any(PreparedStatementSetter.class),
+            any(RowMapper.class));
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void permitUpdateShouldKeepTheProcedureRecalcWhenThePermitSharesAFeeKey() throws Exception {
+    stubPermitUpdateProcedure();
+    when(jdbcTemplate.query(
+            eq(PermitRpcRepository.PERMIT_FEES_NEED_RECALCULATION),
+            any(PreparedStatementSetter.class),
+            any(org.springframework.jdbc.core.ResultSetExtractor.class)))
+        .thenReturn(1);
+    stubPermitFeeKeys(
+        new PermitRpcRepository.ScaleFeeKeyRow("90", "TM9", "HE", "A", "PKG-903"),
+        new PermitRpcRepository.ScaleFeeKeyRow("91", "TM9", "HE", "A", "PKG-903"));
+    PermitRpcRepository repository = new PermitRpcRepository(jdbcTemplate);
+
+    assertThat(
+            repository.updatePermitDetail(
+                permitUpdateRow(), "idir\\jsmith", LocalDate.of(2024, 6, 27)))
+        .isTrue();
+
+    verify(callableStatement)
+        .setTimestamp(38, Timestamp.valueOf(LocalDate.of(2024, 6, 27).atStartOfDay()));
+    verify(jdbcTemplate, never())
+        .query(
+            eq(PermitFeeRecalculator.RECALCULATION_SQL),
+            any(PreparedStatementSetter.class),
+            any(RowMapper.class));
+  }
+
+  @Test
+  void boicScaleInsertShouldUseTheProcedureWhenTheNewRowSharesAFeeKey() throws Exception {
+    stubPermitFeeKeys(new PermitRpcRepository.ScaleFeeKeyRow("90", "TM3 ", "HE", "A", "PKG-903"));
+    stubCursorProcedure("{ call LEXIS_GROUP_9.INSERT_SCALE_DETAIL(?,?,?,?,?,?,?,?,?,?,?,?,?) }", 13);
+    when(resultSet.next()).thenReturn(true, false);
+    when(resultSet.getString(anyString())).thenReturn(null);
+    when(resultSet.getLong(anyString())).thenReturn(0L);
+    when(resultSet.getString("EXPORT_SCALE_DETAIL_ID")).thenReturn("103");
+    when(resultSet.getLong("APPLICATION_NUMBER")).thenReturn(1000999L);
+    when(resultSet.getString("EXPORT_PERMIT_DETAIL_NUMBER")).thenReturn("7000123");
+    when(resultSet.getString("PACKAGE_NUMBER")).thenReturn("PKG-903  ");
+    var record = new PermitRpcRepository.BoicScaleMutationRecord(
+        "TM3", 7L, 12.5d, "PKG-903  ", "HE", "A", 1000999L, 7000123L, null,
+        "idir\\jsmith", Timestamp.valueOf("2026-01-01 10:00:00"));
+
+    assertThat(new PermitRpcRepository(jdbcTemplate).insertBoicScaleDetail(record)).isPresent();
+
+    verify(callableStatement).setString(1, "TM3");
+    verify(callableStatement).setString(8, "PKG-903  ");
+    verify(callableStatement).setLong(11, 7000123L);
+    verify(jdbcTemplate, never())
+        .update(eq(ScaleDetailWriteQueries.INSERT_SCALE_ROW), any(PreparedStatementSetter.class));
+  }
+
+  @Test
+  void sharedFeeKeysShouldCountEachScaleOnceAndCompareTrimmedFeeFields() {
+    var stored = new PermitRpcRepository.ScaleFeeKeyRow("90", "TM9", "HE", "A", "PKG-903");
+
+    assertThat(
+            PermitRpcRepository.sharesFeeKey(
+                List.of(stored, new PermitRpcRepository.ScaleFeeKeyRow("90", "TM9", "HE", "A", "PKG-903"))))
+        .isFalse();
+    assertThat(
+            PermitRpcRepository.sharesFeeKey(
+                List.of(stored, new PermitRpcRepository.ScaleFeeKeyRow("91", "TM9", "HE", "B", "PKG-903"))))
+        .isFalse();
+    assertThat(
+            PermitRpcRepository.sharesFeeKey(
+                List.of(stored, new PermitRpcRepository.ScaleFeeKeyRow(" 91", "TM9 ", "HE", "A", "PKG-903  "))))
+        .isTrue();
+    // A stored ID that looks like a placeholder never absorbs a new row.
+    assertThat(
+            PermitRpcRepository.sharesFeeKey(
+                List.of(
+                    new PermitRpcRepository.ScaleFeeKeyRow("new-0", "TM9", "HE", "A", "PKG-903"),
+                    new PermitRpcRepository.ScaleFeeKeyRow("8", "TM9", "HE", "A", "PKG-903"),
+                    new PermitRpcRepository.ScaleFeeKeyRow(null, "TM7", "HE", "A", "PKG-904"))))
+        .isTrue();
+    // Oracle's VARCHAR2 key tells '90 ' and '90' apart, so they are two rows sharing a fee key.
+    assertThat(
+            PermitRpcRepository.sharesFeeKey(
+                List.of(stored, new PermitRpcRepository.ScaleFeeKeyRow("90 ", "TM9", "HE", "A", "PKG-903"))))
+        .isTrue();
+    assertThat(
+            PermitRpcRepository.sharesFeeKey(
+                List.of(
+                    new PermitRpcRepository.ScaleFeeKeyRow(null, "TM9", "HE", "A", "PKG-903"),
+                    new PermitRpcRepository.ScaleFeeKeyRow(null, "TM9", "HE", "A", "PKG-903"))))
+        .isTrue();
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void permitUpdateShouldNotRecalculateFeesWhenTheProcedureWouldNot() throws Exception {
+    stubPermitUpdateProcedure();
+    when(jdbcTemplate.query(
+            eq(PermitRpcRepository.PERMIT_FEES_NEED_RECALCULATION),
+            any(PreparedStatementSetter.class),
+            any(org.springframework.jdbc.core.ResultSetExtractor.class)))
+        .thenReturn(0);
+    PermitRpcRepository repository = new PermitRpcRepository(jdbcTemplate);
+
+    assertThat(
+            repository.updatePermitDetail(
+                permitUpdateRow(), "idir\\jsmith", LocalDate.of(2024, 6, 27)))
+        .isTrue();
+
+    verify(callableStatement).setNull(38, Types.TIMESTAMP);
+    verify(jdbcTemplate, never())
+        .query(
+            eq(PermitFeeRecalculator.RECALCULATION_SQL),
+            any(PreparedStatementSetter.class),
+            any(RowMapper.class));
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void permitUpdateWithoutTheTwoElevenDateShouldNeitherCheckNorRecalculateFees() throws Exception {
+    stubPermitUpdateProcedure();
+    PermitRpcRepository repository = new PermitRpcRepository(jdbcTemplate);
+
+    assertThat(repository.updatePermitDetail(permitUpdateRow(), "idir\\jsmith", null)).isTrue();
+
+    verify(callableStatement).setNull(38, Types.TIMESTAMP);
+    verify(jdbcTemplate, never())
+        .query(anyString(), any(PreparedStatementSetter.class), any(RowMapper.class));
+    verify(jdbcTemplate, never())
+        .query(
+            anyString(),
+            any(PreparedStatementSetter.class),
+            any(org.springframework.jdbc.core.ResultSetExtractor.class));
   }
 
   @Test
@@ -1508,6 +1856,56 @@ class PermitRpcRepositoryTest {
             () -> repository.findGbmsInvoiceHistoryRequired(null, 7000123L, true))
         .isInstanceOf(DataAccessResourceFailureException.class)
         .hasMessage("Read-only history unavailable");
+  }
+
+  @SuppressWarnings("unchecked")
+  private void stubPermitFeeKeys(PermitRpcRepository.ScaleFeeKeyRow... rows) {
+    when(jdbcTemplate.query(
+            eq(ScaleDetailWriteQueries.SCALE_FEE_KEYS_ON_PERMIT), any(RowMapper.class), eq(7000123L)))
+        .thenReturn(List.of(rows));
+  }
+
+  @SuppressWarnings("unchecked")
+  private void stubScaleRowReadBack(String scaleDetailId) {
+    when(jdbcTemplate.query(
+            eq(ScaleDetailWriteQueries.SCALE_ROW_BY_ID), any(RowMapper.class), eq(scaleDetailId)))
+        .thenAnswer(
+            invocation ->
+                List.of(((RowMapper<?>) invocation.getArgument(1)).mapRow(resultSet, 0)));
+  }
+
+  @SuppressWarnings("unchecked")
+  private void stubFeeRecalculation() {
+    when(jdbcTemplate.query(
+            eq(PermitFeeRecalculator.RECALCULATION_SQL),
+            any(PreparedStatementSetter.class),
+            any(RowMapper.class)))
+        .thenReturn(
+            List.of(
+                new PermitFeeRecalculator.FeeRow(
+                    "PERMIT", "7000123", null, null, null, null, BigDecimal.ZERO, null,
+                    "idir\\jsmith", Timestamp.valueOf("2026-01-01 10:00:00"), null)));
+  }
+
+  @SuppressWarnings("unchecked")
+  private void stubPermitUpdateProcedure() {
+    when(jdbcTemplate.execute(
+            eq(
+                "{ call LEXIS_GROUP_9.UPDATE_PERMIT_DETAIL(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) }"),
+            any(CallableStatementCallback.class)))
+        .thenAnswer(
+            invocation ->
+                ((CallableStatementCallback<?>) invocation.getArgument(1))
+                    .doInCallableStatement(callableStatement));
+  }
+
+  private static PermitMutationRow permitUpdateRow() {
+    return new PermitMutationRow(
+        7000123L, "Destination", "Transport", LocalDate.of(2026, 4, 1), "Other port",
+        LocalDate.of(2026, 4, 2), LocalDate.of(2026, 4, 3), null, "R-1",
+        LocalDate.of(2026, 12, 31), 12.5d, 10L, 4L, "FED-1", "Remarks", "idir\\old",
+        Timestamp.valueOf("2026-01-01 10:00:00"), "TR", "W", "00000001", "01", "00000002",
+        "02", "EX-700", 1835L, "VA", "ACT", "S", "US", 1.5d, "Override", 99L, 100L, 20.5d, "T");
   }
 
   @SuppressWarnings({"rawtypes", "unchecked"})
