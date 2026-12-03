@@ -305,7 +305,8 @@ class FederalApplicationOracleServiceTest {
                     "250-555-0101",
                     "250-555-0102",
                     "owner@example.test",
-                    null)));
+                    "OWNCO",
+                    "Victoria Yard")));
     when(clientLookupService.getClientDataRequired("00055667", "02"))
         .thenReturn(
             Optional.of(
@@ -330,11 +331,14 @@ class FederalApplicationOracleServiceTest {
     assertThat(result.ownerClientContext().phone()).isEqualTo("250-555-0101");
     assertThat(result.ownerClientContext().fax()).isEqualTo("250-555-0102");
     assertThat(result.ownerClientContext().email()).isEqualTo("owner@example.test");
+    assertThat(result.ownerClientContext().clientAcronym()).isEqualTo("OWNCO");
+    assertThat(result.ownerClientContext().locationName()).isEqualTo("Victoria Yard");
     assertThat(result.agentClientContext()).isNotNull();
     assertThat(result.agentClientContext().address()).isEqualTo("2 Agent Avenue");
     assertThat(result.agentClientContext().phone()).isEqualTo("250-555-0201");
     assertThat(result.agentClientContext().fax()).isEqualTo("250-555-0202");
     assertThat(result.agentClientContext().email()).isEqualTo("agent@example.test");
+    assertThat(result.agentClientContext().clientAcronym()).isNull();
   }
 
   @Test

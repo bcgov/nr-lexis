@@ -165,14 +165,23 @@ class FederalReadOnlyAuthorizationIntegrationTest {
   void sharedPackageReadsShouldRejectProvincialAndUnknownParents() throws Exception {
     when(applicationDetails.findApplicationNumberForPackage("FED-PKG")).thenReturn(Optional.of(9001L));
     when(applicationDetails.findApplicationNumberForPackage("PROV-PKG")).thenReturn(Optional.of(1001L));
-    mvc.perform(get("/api/lexis/rpc/application-details/package-scales")
-            .param("packageNumber", "FED-PKG").with(federalReader()))
-        .andExpect(status().isOk());
+    when(applicationDetails.getPackageDetails("FED-PKG"))
+        .thenReturn(
+            new ApplicationDetailsRpcService.PackageDetailsItem(
+                true, "FED-PKG", "60.3", 60.3, "12.0", "8.0", "A", "", "Active", "N", "O",
+                "Old Growth", "H", "Harvested"));
+    for (String path : List.of("/api/lexis/rpc/application-details/package-scales",
+        "/api/lexis/rpc/application-details/package-details")) {
+      mvc.perform(get(path).param("packageNumber", "FED-PKG").with(federalReader()))
+          .andExpect(status().isOk());
+      for (String number : List.of("PROV-PKG", "UNKNOWN")) {
+        mvc.perform(get(path).param("packageNumber", number).with(federalReader()))
+            .andExpect(status().isForbidden());
+      }
+    }
     for (String number : List.of("PROV-PKG", "UNKNOWN")) {
-      mvc.perform(get("/api/lexis/rpc/application-details/package-scales")
-              .param("packageNumber", number).with(federalReader()))
-          .andExpect(status().isForbidden());
       verify(applicationDetails, never()).getScalesForPackage(number);
+      verify(applicationDetails, never()).getPackageDetails(number);
     }
   }
 

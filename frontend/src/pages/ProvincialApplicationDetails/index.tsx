@@ -4284,7 +4284,7 @@ const ProvincialApplicationDetailsPage = () => {
   return (
     <Grid
       fullWidth
-      className={`default-grid detail-page-grid provincial-application-detail content-loading-region${
+      className={`default-grid detail-page-grid provincial-application-detail application-record-detail content-loading-region${
         isRefreshingDetail ? ' is-loading' : ''
       }`}
       inert={isRefreshingDetail ? true : undefined}

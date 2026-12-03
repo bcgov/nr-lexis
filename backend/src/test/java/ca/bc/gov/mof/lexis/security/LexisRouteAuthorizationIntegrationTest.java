@@ -255,12 +255,14 @@ class LexisRouteAuthorizationIntegrationTest {
     mockMvc
         .perform(get("/api/lexis/federal/applications/9001").with(jwt().authorities(federalReader)))
         .andExpect(status().isNoContent());
-    mockMvc
-        .perform(
-            get("/api/lexis/rpc/application-details/package-scales")
-                .param("packageNumber", "PKG-903")
-                .with(jwt().authorities(federalReader)))
-        .andExpect(status().isNoContent());
+    for (String path :
+        List.of(
+            "/api/lexis/rpc/application-details/package-scales",
+            "/api/lexis/rpc/application-details/package-details")) {
+      mockMvc
+          .perform(get(path).param("packageNumber", "PKG-903").with(jwt().authorities(federalReader)))
+          .andExpect(status().isNoContent());
+    }
 
     mockMvc
         .perform(

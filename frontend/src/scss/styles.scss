@@ -5058,46 +5058,46 @@ $notification-types: 'error', 'info', 'success', 'warning';
   max-inline-size: 100%;
 }
 
-.provincial-application-detail .application-items-section h3 {
+.application-record-detail .application-items-section h3 {
   font-size: 1.25rem;
   font-weight: 400;
   line-height: 1.75rem;
 }
 
-.provincial-application-detail .application-items-section-header {
+.application-record-detail .application-items-section-header {
   min-block-size: 2.5rem;
   margin-block-end: 2rem;
 }
 
-.provincial-application-detail .application-items-empty-package .lexis-empty-state {
+.application-record-detail .application-items-empty-package .lexis-empty-state {
   min-block-size: 0;
   padding: 0;
 }
 
-.provincial-application-detail .application-items-empty-package .lexis-empty-state__pictogram {
+.application-record-detail .application-items-empty-package .lexis-empty-state__pictogram {
   margin-block-end: 1rem;
 }
 
-.provincial-application-detail .application-items-empty-package .lexis-empty-state__title {
+.application-record-detail .application-items-empty-package .lexis-empty-state__title {
   font-size: 1rem;
   line-height: 1.5rem;
 }
 
-.provincial-application-detail .application-items-empty-package .lexis-empty-state__description {
+.application-record-detail .application-items-empty-package .lexis-empty-state__description {
   color: var(--cds-text-primary);
   line-height: 1.375rem;
 }
 
-.provincial-application-detail .application-items-empty-package .lexis-empty-state__action {
+.application-record-detail .application-items-empty-package .lexis-empty-state__action {
   margin-block-start: 2rem;
 }
 
-.provincial-application-detail .application-items-empty-package .cds--btn {
+.application-record-detail .application-items-empty-package .cds--btn {
   inline-size: 12.25rem;
   max-inline-size: 100%;
 }
 
-.provincial-application-detail
+.application-record-detail
   :is(.application-detail-clients, .application-detail-summary)
   .detail-section-card__header {
   min-block-size: 2.5rem;
@@ -5105,7 +5105,7 @@ $notification-types: 'error', 'info', 'success', 'warning';
 }
 
 @media (min-width: 672px) {
-  .detail-page-grid.provincial-application-detail
+  .detail-page-grid.application-record-detail
     .application-detail-tabs-column
     > .application-detail-tab-panel.cds--tab-content,
   .detail-page-grid
@@ -5161,14 +5161,14 @@ $notification-types: 'error', 'info', 'success', 'warning';
     margin-block-start: 2rem;
   }
 
-  .provincial-application-detail .application-detail-tab-grid {
+  .application-record-detail .application-detail-tab-grid {
     row-gap: 2rem;
   }
 
-  .provincial-application-detail
+  .application-record-detail
     .application-detail-tab-panel
     .cds--tile:is(.application-detail-clients, .application-detail-summary),
-  .provincial-application-detail .application-items-card {
+  .application-record-detail .application-items-card {
     padding: 2rem;
     border: 1px solid var(--cds-border-subtle-00);
     box-shadow: none;
@@ -5778,7 +5778,7 @@ $notification-types: 'error', 'info', 'success', 'warning';
   @include carbon-type.type-style('body-compact-02');
 }
 
-.provincial-application-detail .cds--tile {
+.application-record-detail .cds--tile {
   overflow: visible;
 }
 
@@ -6073,9 +6073,48 @@ $notification-types: 'error', 'info', 'success', 'warning';
   flex: 0 0 auto;
 }
 
-.provincial-application-detail .application-items-section .legacy-search-actions .cds--btn {
+.application-record-detail .application-items-section .legacy-search-actions .cds--btn {
   max-inline-size: none;
   min-inline-size: 8rem;
+}
+
+@media (max-width: 671px) {
+  // Each card keeps a 16px inset, so fields are wide enough to show their values.
+  .detail-page-grid.application-record-detail {
+    .application-detail-tab-panel .cds--tile,
+    .application-items-card {
+      padding-inline: 1rem;
+    }
+
+    .cds--text-area {
+      min-inline-size: 0;
+    }
+
+    .cds--combo-box .cds--text-input {
+      text-overflow: ellipsis;
+    }
+
+    // The empty state's action spans the card so the button's label wraps inside it.
+    .lexis-empty-state__action {
+      align-self: stretch;
+    }
+
+    // A narrow card wraps an action's label instead of cutting the button off.
+    :is(
+        .detail-section-card__header,
+        .lexis-empty-state__action,
+        .application-items-card-actions,
+        .application-items-package-toolbar,
+        .application-items-scale-summary__header
+      )
+      > .cds--btn {
+      block-size: auto;
+      max-inline-size: 100%;
+      min-block-size: 2.5rem;
+      padding-block: 0.625rem;
+      white-space: normal;
+    }
+  }
 }
 
 @media (max-width: 671px) {

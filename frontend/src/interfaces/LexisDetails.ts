@@ -182,6 +182,8 @@ type FederalApplicationClientContext = {
   phone: string | null
   fax: string | null
   email: string | null
+  clientAcronym?: string | null
+  locationName?: string | null
 }
 
 type FederalApplicationOffer = {

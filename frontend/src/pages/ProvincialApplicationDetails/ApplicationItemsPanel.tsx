@@ -74,6 +74,7 @@ import { fieldErrorText } from '@/utils/field-error'
 import { markRequired, requiredLabel } from '@/utils/required-label'
 import RequiredFieldsLegend from '@/components/RequiredFieldsLegend'
 import { formatPackageNumberLabel } from '@/utils/text'
+import { displayScaleType } from '@/pages/shared/application-form-utils'
 import { RecordField, RecordFieldGrid, RecordFieldRow } from '@/pages/shared/RecordFieldGrid'
 import './ApplicationItemsPanel.scss'
 import { saveFailureMessage } from '@/utils/http-error'
@@ -114,17 +115,6 @@ const unavailablePackageData: PackageDataAvailability = {
   details: false,
   species: false,
   scales: false,
-}
-
-const displayScaleType = (cascadeSplitCode: string): string => {
-  switch (cascadeSplitCode.trim().toUpperCase()) {
-    case 'W':
-      return 'C'
-    case 'E':
-      return 'I'
-    default:
-      return '-'
-  }
 }
 
 type ApplicationItemField =
