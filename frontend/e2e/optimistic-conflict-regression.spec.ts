@@ -170,6 +170,8 @@ const expectRefreshToReloadApplication = async (
     await gotoSyntheticRoute(page, applicationUrl, {
       ready: page.getByRole('heading', { level: 1, name: 'Application 321', exact: true }),
     })
+    // The fallback must not hide a page that never reads the record.
+    await expect.poll(applicationReads).toBeGreaterThan(readsBeforeRefresh)
   }
 }
 
@@ -352,7 +354,9 @@ test('conflict recovery also releases a pending document deletion without retryi
   )
   await expect(deletion.locator('button').filter({ hasText: 'Deleting' })).toBeDisabled()
   await expect(page.locator('.app-shell')).toHaveJSProperty('inert', true)
-  await expectRefreshToReloadApplication(page, fixture.reads, () => refresh.click())
+  await expectRefreshToReloadApplication(page, fixture.reads, () =>
+    refresh.click({ noWaitAfter: true }),
+  )
 
   await expect(conflict).not.toBeVisible()
   await expect(deletion).not.toBeVisible()
@@ -419,7 +423,7 @@ for (const { code, heading, recovery } of [
 
     await expectRefreshToReloadApplication(page, fixture.reads, () =>
       recovery === 'click'
-        ? refresh.click()
+        ? refresh.click({ noWaitAfter: true })
         : page.keyboard.press(recovery === 'escape' ? 'Escape' : 'Enter'),
     )
 
@@ -548,9 +552,9 @@ test('opens the disapproval dialog from Update status and checks the version the
   expect(fixture.recordVersionReads()).toBe(0)
   expect(fixture.writes()).toBe(1)
 
-  const readsBeforeRefresh = fixture.reads()
-  await conflict.getByRole('button', { name: 'Refresh', exact: true }).click()
-  await expect.poll(fixture.reads).toBeGreaterThan(readsBeforeRefresh)
+  await expectRefreshToReloadApplication(page, fixture.reads, () =>
+    conflict.getByRole('button', { name: 'Refresh', exact: true }).click({ noWaitAfter: true }),
+  )
   await expect(conflict).not.toBeVisible()
   await expect(dialog).not.toBeVisible()
 })
