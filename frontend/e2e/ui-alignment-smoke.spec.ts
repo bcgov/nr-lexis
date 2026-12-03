@@ -2585,7 +2585,8 @@ test.describe('FSPTS-aligned LEXIS shell', () => {
     })
     expect(Math.abs(detailCanvas.panelLeft - detailCanvas.mainLeft)).toBeLessThanOrEqual(1)
     expect(Math.abs(detailCanvas.panelRight - detailCanvas.mainRight)).toBeLessThanOrEqual(1)
-    expect(Math.abs(detailCanvas.tileLeft - detailCanvas.tabListLeft)).toBeLessThanOrEqual(1)
+    // Record cards sit 40px inside the tab panel, as on provincial application records.
+    expect(Math.abs(detailCanvas.tileLeft - (detailCanvas.panelLeft + 40))).toBeLessThanOrEqual(1)
     expect(
       Math.abs(detailCanvas.tabListRight - (detailCanvas.tabListParentRight ?? 0)),
     ).toBeLessThanOrEqual(1)
