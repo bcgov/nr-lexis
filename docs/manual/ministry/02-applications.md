@@ -39,7 +39,9 @@ can enter or correct an application for a client.
 ### Review applications for the Advertising List
 
 1. **Provincial › Application review**. The queue opens with every New
-   application in your regions, 100 to a page.
+   application in your regions, 100 to a page. Each row shows the
+   **Owner client number**, and the **Agent client number** when an agent
+   made the application.
 2. Narrow it with **Application number**, **Product type**, **Region**,
    or the received date or list date range, and select **Search**.
 3. Select the number in the **Application** column to check an application,

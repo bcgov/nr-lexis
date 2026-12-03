@@ -783,6 +783,8 @@ describe('search-service contracts', () => {
             speciesEndUse: 'LOG',
             listingDate: '2026-05-20',
             status: 'NEW',
+            ownerClientNumber: '00001012',
+            agentClientNumber: null,
             region: '22',
             showInfoIcon: false,
           },
@@ -807,6 +809,8 @@ describe('search-service contracts', () => {
       expect.objectContaining({
         applicationNumber: '901',
         speciesEndUse: 'LOG',
+        ownerClientNumber: '00001012',
+        agentClientNumber: '',
       }),
     )
   })

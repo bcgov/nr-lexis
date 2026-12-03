@@ -8,5 +8,7 @@ public record ApplicationReviewSearchResultDto(
     String speciesEndUse,
     LocalDate listingDate,
     String status,
+    String ownerClientNumber,
+    String agentClientNumber,
     String region,
     boolean showInfoIcon) {}

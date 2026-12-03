@@ -135,6 +135,8 @@ class ApplicationReviewControllerTest {
                     "Hemlock / Lumber",
                     LocalDate.of(2026, 2, 26),
                     "Pending",
+                    "00001012",
+                    "00016245",
                     "R2",
                     true)),
             1,
