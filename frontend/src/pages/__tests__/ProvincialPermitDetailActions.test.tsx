@@ -7002,60 +7002,66 @@ describe('Provincial Permit Detail Action Smoke', () => {
   )
 
   it.each([false, true])(
-    'shows the federal export permit notice only for non-BOIC permits (BOIC: %s)',
+    'shows the federal export permit notice on every permit (BOIC: %s)',
     async (blanketOic) => {
       if (blanketOic) configureEditableBlanketOicPackage()
       renderPermitDetails()
       await selectPermitDetailTab('Permit')
-      const link = screen.queryByRole('link', {
+      const link = screen.getByRole('link', {
         name: 'Export Controls Online System (EXCOL)',
       })
-      if (blanketOic) expect(link).not.toBeInTheDocument()
-      else {
-        expect(link).toHaveAttribute('href', 'https://www.nexcol-nceel.canada.ca/en/Home-Accueil')
-        expect(
-          link?.closest('.app-notification-container')?.querySelector('.app-inline-notification'),
-        ).toHaveTextContent(
-          'If this provincial permit also requires a federal permit, apply through Export Controls Online System (EXCOL).',
-        )
-      }
+      expect(link).toHaveAttribute('href', 'https://www.nexcol-nceel.canada.ca/en/Home-Accueil')
+      expect(
+        link.closest('.app-notification-container')?.querySelector('.app-inline-notification'),
+      ).toHaveTextContent(
+        'If this provincial permit also requires a federal permit, apply through Export Controls Online System (EXCOL).',
+      )
     },
   )
 
-  it('keeps one federal export notice for a Ministerial permit, after the card in view and inside it in edit', async () => {
-    configureMinisterialActivePermit()
-    renderPermitDetails()
-    await selectPermitDetailTab('Permit')
+  it.each([
+    ['Ministerial', configureMinisterialActivePermit],
+    ['Blanket OIC', configureEditableBlanketOicPackage],
+  ])(
+    'keeps one federal export notice for a %s permit, after the card in view and inside it in edit',
+    async (_permitType, configurePermit) => {
+      configurePermit()
+      renderPermitDetails()
+      await selectPermitDetailTab('Permit')
 
-    const findLink = () => {
-      const panel = within(screen.getByRole('tabpanel'))
-      const links = panel.getAllByRole('link', { name: 'Export Controls Online System (EXCOL)' })
-      expect(links).toHaveLength(1)
-      expect(links[0]).toHaveAttribute('href', 'https://www.nexcol-nceel.canada.ca/en/Home-Accueil')
-      expect(links[0]).toHaveAttribute('target', '_blank')
-      expect(links[0]).toHaveAttribute('rel', 'noopener noreferrer')
-      return {
-        link: links[0],
-        card: panel.getByRole('heading', { name: 'Permit details' }).closest('.cds--tile')!,
+      const findLink = () => {
+        const panel = within(screen.getByRole('tabpanel'))
+        const links = panel.getAllByRole('link', { name: 'Export Controls Online System (EXCOL)' })
+        expect(links).toHaveLength(1)
+        expect(links[0]).toHaveAttribute(
+          'href',
+          'https://www.nexcol-nceel.canada.ca/en/Home-Accueil',
+        )
+        expect(links[0]).toHaveAttribute('target', '_blank')
+        expect(links[0]).toHaveAttribute('rel', 'noopener noreferrer')
+        return {
+          link: links[0],
+          card: panel.getByRole('heading', { name: 'Permit details' }).closest('.cds--tile')!,
+        }
       }
-    }
 
-    const view = findLink()
-    expect(view.card).not.toContainElement(view.link)
-    expect(
-      view.card.compareDocumentPosition(view.link) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
+      const view = findLink()
+      expect(view.card).not.toContainElement(view.link)
+      expect(
+        view.card.compareDocumentPosition(view.link) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
 
-    await userEvent.click(screen.getByRole('button', { name: 'Edit permit details' }))
-    const edit = findLink()
-    expect(edit.card).toContainElement(edit.link)
-    const saveChanges = within(edit.card as HTMLElement).getByRole('button', {
-      name: 'Save changes',
-    })
-    expect(
-      edit.link.compareDocumentPosition(saveChanges) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
-  })
+      await userEvent.click(screen.getByRole('button', { name: 'Edit permit details' }))
+      const edit = findLink()
+      expect(edit.card).toContainElement(edit.link)
+      const saveChanges = within(edit.card as HTMLElement).getByRole('button', {
+        name: 'Save changes',
+      })
+      expect(
+        edit.link.compareDocumentPosition(saveChanges) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+    },
+  )
 
   it('ignores stale available-application responses across permit routes', async () => {
     mockedFetchProvincialPermitDetailTabs.mockResolvedValue(tabsResult)

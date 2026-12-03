@@ -193,8 +193,8 @@ second page is the detailed summary by timber mark. The permit shows the
 receipt number or the invoice number.
 
 If the timber also needs a federal export permit, apply through the federal
-Export Controls Online System (EXCOL). The **Permit** tab of a Ministerial
-or Order in Council permit has a link.
+Export Controls Online System (EXCOL). Every permit's **Permit** tab has a
+link.
 
 ### Follow the invoice
 
