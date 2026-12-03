@@ -6435,6 +6435,7 @@ const ProvincialPermitDetailsPage = () => {
       </div>
     ) : null
 
+  // INTENTIONAL_LEGACY_DIVERGENCE(BOIC_PERMIT_FEDERAL_NOTICE): shown on every permit type.
   // The link is interactive content, which Carbon's plain InlineNotification rejects, so the notice
   // uses the app notification's rich-content form with the same look.
   const renderFederalPermitNotice = () => (
@@ -8117,7 +8118,7 @@ const ProvincialPermitDetailsPage = () => {
                             <RequiredFieldsLegend />
                           )}
                           {renderReviewedPermitFields()}
-                          {isMinisterialPermitEdit && renderFederalPermitNotice()}
+                          {renderFederalPermitNotice()}
                           {renderPermitEditActions()}
                         </Tile>
                       ) : isEditingPermit && permitForm ? (
@@ -8342,7 +8343,7 @@ const ProvincialPermitDetailsPage = () => {
                         </Tile>
                       </Column>
                     )}
-                    {!detail.blanketOic && !isMinisterialPermitEdit && (
+                    {!isReviewedPermitEdit && (
                       <Column sm={4} md={8} lg={16}>
                         {renderFederalPermitNotice()}
                       </Column>
