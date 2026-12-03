@@ -2207,7 +2207,10 @@ describe('Exemption and Federal Detail Document Actions', () => {
     expect(
       within(packageCard).getByRole('heading', { name: 'Summary of scale', level: 4 }),
     ).toBeInTheDocument()
-    expect(within(packageCard).getByText('TM-1')).toBeInTheDocument()
+    const scaleTable = within(packageCard).getByRole('region', {
+      name: 'Summary of scale for package PKG-1',
+    })
+    expect(within(scaleTable).getByText('TM-1')).toBeInTheDocument()
     expect(screen.queryByLabelText('Selected package')).not.toBeInTheDocument()
     expect(mockedFetchApplicationPackageDetails).toHaveBeenCalledWith('PKG-1')
     expect(mockedFetchApplicationPackageScales).toHaveBeenCalledWith('PKG-1')
@@ -2345,6 +2348,26 @@ describe('Exemption and Federal Detail Document Actions', () => {
       )
     },
   )
+
+  it('opens Package and scale when the saved tab is items', async () => {
+    render(
+      <MemoryRouter
+        initialEntries={[{ pathname: '/federal/888', state: { lexisDetailTab: 'items' } }]}
+      >
+        <Routes>
+          <Route path="/federal/:applicationNumber" element={<FederalApplicationDetailsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByRole('tab', { name: 'Package and scale' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(
+      await screen.findByRole('heading', { name: 'Advertising details', level: 2 }),
+    ).toBeInTheDocument()
+  })
 
   it('hides residual agent data for owner-filed federal applications', async () => {
     mockedFetchFederalApplicationDetail.mockResolvedValue({

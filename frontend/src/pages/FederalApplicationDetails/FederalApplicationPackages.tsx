@@ -12,6 +12,7 @@ import {
 import { Box } from '@carbon/icons-react'
 import { Cardboard } from '@carbon/pictograms-react'
 import EmptyState from '@/components/EmptyState'
+import TableFrame from '@/components/TableFrame'
 import { displayScaleType } from '@/pages/shared/application-form-utils'
 import { parseNonNegativeDecimalFieldValue } from '@/pages/shared/create-form-utils'
 import { RecordField, RecordFieldGrid, RecordFieldRow } from '@/pages/shared/RecordFieldGrid'
@@ -151,7 +152,10 @@ function FederalApplicationPackages({ packages, errorMessage }: FederalApplicati
                 {selectedPackage.scales.length === 0 ? (
                   <p className="application-items-scale-summary__empty">No scales yet.</p>
                 ) : (
-                  <div className="application-items-table-scroll application-items-table-scroll--scales">
+                  <TableFrame
+                    ariaLabel={`Summary of scale for package ${selectedPackage.packageNumber}`}
+                    className="application-items-table-scroll application-items-table-scroll--scales"
+                  >
                     <Table size="md" useZebraStyles>
                       <TableHead>
                         <TableRow>
@@ -176,7 +180,7 @@ function FederalApplicationPackages({ packages, errorMessage }: FederalApplicati
                         ))}
                       </TableBody>
                     </Table>
-                  </div>
+                  </TableFrame>
                 )}
               </section>
             </section>
