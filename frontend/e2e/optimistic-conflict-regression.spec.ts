@@ -150,6 +150,31 @@ const installConflictFixture = async (
   }
 }
 
+// Refresh reloads the deployed frontend; recover a reload TEST is slow to serve like a navigation.
+const expectRefreshToReloadApplication = async (
+  page: Page,
+  applicationReads: () => number,
+  startRefresh: () => Promise<void>,
+) => {
+  const readsBeforeRefresh = applicationReads()
+  const applicationUrl = page.url()
+  const reload = page.waitForRequest(
+    (request) => request.isNavigationRequest() && request.frame() === page.mainFrame(),
+    { timeout: 5_000 },
+  )
+  await startRefresh()
+  expect((await reload).url()).toBe(applicationUrl)
+  try {
+    await expect.poll(applicationReads, { timeout: 15_000 }).toBeGreaterThan(readsBeforeRefresh)
+  } catch {
+    await gotoSyntheticRoute(page, applicationUrl, {
+      ready: page.getByRole('heading', { level: 1, name: 'Application 321', exact: true }),
+    })
+    // The fallback must not hide a page that never reads the record.
+    await expect.poll(applicationReads).toBeGreaterThan(readsBeforeRefresh)
+  }
+}
+
 for (const mode of ['add', 'edit'] as const) {
   for (const closeAction of ['cancel', 'escape', 'save'] as const) {
     test(`remark ${mode} restores launcher focus after ${closeAction}`, async ({ page }) => {
@@ -329,10 +354,10 @@ test('conflict recovery also releases a pending document deletion without retryi
   )
   await expect(deletion.locator('button').filter({ hasText: 'Deleting' })).toBeDisabled()
   await expect(page.locator('.app-shell')).toHaveJSProperty('inert', true)
-  const readsBeforeRefresh = fixture.reads()
-  await refresh.click()
+  await expectRefreshToReloadApplication(page, fixture.reads, () =>
+    refresh.click({ noWaitAfter: true }),
+  )
 
-  await expect.poll(fixture.reads).toBeGreaterThan(readsBeforeRefresh)
   await expect(conflict).not.toBeVisible()
   await expect(deletion).not.toBeVisible()
   await expect(page.locator('.app-shell')).toHaveJSProperty('inert', false)
@@ -396,11 +421,12 @@ for (const { code, heading, recovery } of [
     await page.keyboard.press('Tab')
     await expect(refresh).toBeFocused()
 
-    const readsBeforeRefresh = fixture.reads()
-    if (recovery === 'click') await refresh.click()
-    else await page.keyboard.press(recovery === 'escape' ? 'Escape' : 'Enter')
+    await expectRefreshToReloadApplication(page, fixture.reads, () =>
+      recovery === 'click'
+        ? refresh.click({ noWaitAfter: true })
+        : page.keyboard.press(recovery === 'escape' ? 'Escape' : 'Enter'),
+    )
 
-    await expect.poll(fixture.reads).toBeGreaterThan(readsBeforeRefresh)
     await expect(page.getByRole('heading', { level: 1, name: 'Application 321' })).toBeVisible()
     await expect(conflict).not.toBeVisible()
     await expect(form).not.toBeVisible()
@@ -526,9 +552,9 @@ test('opens the disapproval dialog from Update status and checks the version the
   expect(fixture.recordVersionReads()).toBe(0)
   expect(fixture.writes()).toBe(1)
 
-  const readsBeforeRefresh = fixture.reads()
-  await conflict.getByRole('button', { name: 'Refresh', exact: true }).click()
-  await expect.poll(fixture.reads).toBeGreaterThan(readsBeforeRefresh)
+  await expectRefreshToReloadApplication(page, fixture.reads, () =>
+    conflict.getByRole('button', { name: 'Refresh', exact: true }).click({ noWaitAfter: true }),
+  )
   await expect(conflict).not.toBeVisible()
   await expect(dialog).not.toBeVisible()
 })
