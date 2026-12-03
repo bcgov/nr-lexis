@@ -2643,7 +2643,6 @@ $notification-types: 'error', 'info', 'success', 'warning';
 
 .provincial-review-row-actions {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem;
 }
@@ -2653,21 +2652,11 @@ $notification-types: 'error', 'info', 'success', 'warning';
   fill: currentColor;
 }
 
+// Long headers wrap before the row actions do, so each row stays one line tall.
 .provincial-review-search-page .legacy-search-table-frame {
-  container-type: inline-size;
-}
-
-// Too narrow for one-line headers: long headers wrap so the row actions stay on one line.
-@container (max-width: 71rem) {
-  .provincial-review-search-page .legacy-search-table-frame {
-    .cds--data-table thead th,
-    .cds--data-table thead th .cds--table-header-label {
-      white-space: normal;
-    }
-
-    .provincial-review-row-actions {
-      flex-wrap: nowrap;
-    }
+  .cds--data-table thead th,
+  .cds--data-table thead th .cds--table-header-label {
+    white-space: normal;
   }
 }
 
