@@ -51,7 +51,8 @@ sort them by number.
 
 <!-- roles: administrator, application-approver, read-only -->
 On its **Permits** tab, select the **Permit number** or **Issued date**
-heading to sort the permits. Permits not yet issued stay at the end.
+heading to sort the permits. Sorted by **Issued date**, permits not yet issued
+stay at the end.
 <!-- /roles -->
 
 <!-- roles: administrator, application-approver -->
