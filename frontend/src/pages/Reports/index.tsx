@@ -800,7 +800,7 @@ const appendSelectedOptionLabels = (
 }
 
 // A region default the user cannot choose, such as "All" for a regional user, falls back to
-// their default region.
+// their default region when it is a single choice, else their first region.
 const resolveFieldDefault = (
   field: ReportFieldDefinition,
   optionsByKey: Record<string, SearchOption[]>,
@@ -813,7 +813,9 @@ const resolveFieldDefault = (
     options !== undefined &&
     !options.some((option) => option.value === field.defaultValue)
   ) {
-    return defaultRegion
+    return options.some((option) => option.value === defaultRegion)
+      ? defaultRegion
+      : options[0]?.value
   }
   return field.defaultValue
 }
@@ -1172,11 +1174,10 @@ export const ReportsPageContent = () => {
   )
   const reportGenerationDisabled = requiredReportOptionsLoading || requiredReportOptionsFailed
 
-  const backendDefaultRegion = reportOptionSourcesByKey.report?.defaultRegion ?? ''
-  const defaultReportRegion =
-    !reportRegionsAllowed || reportRegionsAllowed.has(backendDefaultRegion)
-      ? backendDefaultRegion
-      : (reportFieldOptionsByKey.region?.[0]?.value ?? '')
+  // A regional user's region list starts with all of their regions selected.
+  const defaultReportRegion = reportRegionsAllowed
+    ? (reportFieldOptionsByKey.region ?? []).map((option) => option.value).join(',')
+    : (reportOptionSourcesByKey.report?.defaultRegion ?? '')
   const hasInvalidReportDate = selectedReportVariant.fields.some(
     (field) =>
       field.type === 'date' &&

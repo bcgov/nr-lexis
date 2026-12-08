@@ -36,8 +36,8 @@ or XLS report downloads as a file.
 report data matched the selected criteria** and no file is produced.
 
 <!-- roles: application-approver, read-only -->
-> **Regions:** the **Region** list holds your regions only. Leave it empty
-> to report on all of your regions.
+> **Regions:** the **Region** list holds your regions only, and starts with
+> all of them selected. An empty list also reports on all of your regions.
 <!-- /roles -->
 
 ### Advertising list
