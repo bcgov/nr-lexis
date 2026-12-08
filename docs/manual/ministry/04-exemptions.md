@@ -46,7 +46,14 @@ is listed in that range; the results show its latest list date. Blanket OIC
 and OIC exemptions have no list date, so a list date search leaves them out.
 Select the number in the first column to
 open the exemption. Its **Applications** tab lists the applications it
-covers: select a number to open one.
+covers: select a number to open one, or select the **Application** heading to
+sort them by number.
+
+<!-- roles: administrator, application-approver, read-only -->
+On its **Permits** tab, select the **Permit number** or **Issued date**
+heading to sort the permits. Sorted by **Issued date**, permits not yet issued
+stay at the end.
+<!-- /roles -->
 
 <!-- roles: administrator, application-approver -->
 ### Create a Ministerial exemption

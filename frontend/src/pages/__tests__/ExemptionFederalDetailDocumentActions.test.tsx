@@ -1254,7 +1254,7 @@ describe('Exemption and Federal Detail Document Actions', () => {
     const permitsTable = await screen.findByRole('region', { name: 'Related exemption permits' })
     expect(
       (await within(permitsTable).findAllByRole('columnheader')).map(
-        (header) => header.textContent,
+        (header) => header.querySelector('.cds--table-header-label')?.textContent,
       ),
     ).toEqual(['Permit number', 'Total volume (m³)', 'Status', 'Issued date'])
     expect(screen.getByText('900101 (Pending)')).toBeInTheDocument()
