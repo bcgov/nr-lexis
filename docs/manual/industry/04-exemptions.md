@@ -55,9 +55,9 @@ expiry date and region.
 |---|---|
 | **Applicant** | The owner's contact, client, location and address, and the agent's when there is one. Ministerial exemptions only. |
 | **Exemption details** | **Status**, **Exemption type**, **Exemption holder**, **Approval date**, **Expiry date**, **Approval volume (m³)**, and any **Conditions**. A Blanket OIC also shows its **Region**. |
-| **Applications** | The applications on the exemption and their total requested volume. Not shown for a Blanket OIC. |
+| **Applications** | The applications on the exemption and their total requested volume. Select the **Application** heading to sort them by number. Not shown for a Blanket OIC. |
 | **Documents** | Documents added to the exemption and to its applications. |
-| **Permits** | The permits requested against the exemption. This is where you apply for a new one. |
+| **Permits** | The permits requested against the exemption. Select the **Permit number** or **Issued date** heading to sort them; permits not yet issued stay at the end. This is where you apply for a new one. |
 | **Fees** | **Override fee rate?** and the **Fee rate ($/m³)** when the exemption sets a fixed rate. Shown for Order in Council and Blanket OIC exemptions, and for some Ministerial ones. |
 
 On the **Permits** tab of a Ministerial or Order in Council exemption, the

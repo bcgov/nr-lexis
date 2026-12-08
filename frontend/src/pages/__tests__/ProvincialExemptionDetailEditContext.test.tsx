@@ -3456,7 +3456,9 @@ describe('exemption edit choices', () => {
 
     expect(within(table).getByRole('link', { name: '1000456' })).toBeInTheDocument()
     expect(within(table).queryByRole('columnheader', { name: 'Actions' })).not.toBeInTheDocument()
-    expect(within(table).queryByRole('button')).not.toBeInTheDocument()
+    expect(
+      within(table).queryByRole('button', { name: / application \d+$/ }),
+    ).not.toBeInTheDocument()
   })
 
   it('names the Add application panel field as the one required field', async () => {

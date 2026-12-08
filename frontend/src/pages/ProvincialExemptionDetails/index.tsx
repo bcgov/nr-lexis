@@ -141,6 +141,7 @@ import {
 import {
   mapSelectedOptionsById,
   mapValueLabelOptionsToIdTextOptions,
+  toCarbonSortDirection,
   type IdTextOption,
 } from '@/pages/shared/search-query-utils'
 import {
@@ -575,6 +576,56 @@ const fetchShownExemptionApplications = (
   blanketOic
     ? Promise.resolve({ applications: [], containsUnmanu: false, ownerNumber: '' })
     : fetchExemptionApplications(exemptionNumber)
+
+type TableSortDirection = 'asc' | 'desc'
+type ExemptionPermitSortField = 'permitNumber' | 'permitIssueDate'
+type ExemptionPermitSort = { field: ExemptionPermitSortField; direction: TableSortDirection }
+
+// Carbon's header cycle: ascending, descending, then the original order.
+const nextTableSortDirection = (current: TableSortDirection | null): TableSortDirection | null =>
+  current === null ? 'asc' : current === 'asc' ? 'desc' : null
+
+const compareNumberText = (left: string, right: string): number =>
+  left.localeCompare(right, undefined, { numeric: true })
+
+const sortExemptionApplications = (
+  applications: ExemptionApplicationRow[],
+  direction: TableSortDirection | null,
+): ExemptionApplicationRow[] => {
+  if (!direction) {
+    return applications
+  }
+  const directionFactor = direction === 'asc' ? 1 : -1
+  return [...applications].sort(
+    (left, right) =>
+      compareNumberText(left.applicationNumber, right.applicationNumber) * directionFactor,
+  )
+}
+
+// Permits without an issued date stay last; same-day permits order by number.
+const sortExemptionPermits = (
+  permits: ExemptionPermitRow[],
+  sort: ExemptionPermitSort | null,
+): ExemptionPermitRow[] => {
+  if (!sort) {
+    return permits
+  }
+  const directionFactor = sort.direction === 'asc' ? 1 : -1
+  return [...permits].sort((left, right) => {
+    if (sort.field === 'permitIssueDate') {
+      const leftIssueDate = left.permitIssueDate.trim()
+      const rightIssueDate = right.permitIssueDate.trim()
+      if (!leftIssueDate || !rightIssueDate) {
+        if (leftIssueDate !== rightIssueDate) {
+          return leftIssueDate ? -1 : 1
+        }
+      } else if (leftIssueDate !== rightIssueDate) {
+        return compareNumberText(leftIssueDate, rightIssueDate) * directionFactor
+      }
+    }
+    return compareNumberText(left.permitNumber, right.permitNumber) * directionFactor
+  })
+}
 
 const ProvincialExemptionDetailsPage = () => {
   const navigate = useNavigate()
@@ -1114,6 +1165,22 @@ const ProvincialExemptionDetailsPage = () => {
   const visiblePermitRows = useMemo(
     () => permitRows.filter((row) => row.canViewPermit),
     [permitRows],
+  )
+  const [permitSort, setPermitSort] = useState<ExemptionPermitSort | null>(null)
+  const sortedPermitRows = useMemo(
+    () => sortExemptionPermits(visiblePermitRows, permitSort),
+    [visiblePermitRows, permitSort],
+  )
+  const sortPermitsBy = (field: ExemptionPermitSortField) =>
+    setPermitSort((current) => {
+      const direction = nextTableSortDirection(current?.field === field ? current.direction : null)
+      return direction ? { field, direction } : null
+    })
+  const [applicationSortDirection, setApplicationSortDirection] =
+    useState<TableSortDirection | null>(null)
+  const sortedApplications = useMemo(
+    () => sortExemptionApplications(applications, applicationSortDirection),
+    [applications, applicationSortDirection],
   )
 
   const requestedApplicationVolume = useMemo(
@@ -3064,7 +3131,20 @@ const ProvincialExemptionDetailsPage = () => {
                               <Table size="md" useZebraStyles>
                                 <TableHead>
                                   <TableRow>
-                                    <TableHeader>Application</TableHeader>
+                                    <TableHeader
+                                      isSortable
+                                      isSortHeader={applicationSortDirection !== null}
+                                      sortDirection={
+                                        applicationSortDirection
+                                          ? toCarbonSortDirection(applicationSortDirection)
+                                          : 'NONE'
+                                      }
+                                      onClick={() =>
+                                        setApplicationSortDirection(nextTableSortDirection)
+                                      }
+                                    >
+                                      Application
+                                    </TableHeader>
                                     <TableHeader>Application volume (m³)</TableHeader>
                                     {showApplicationRowActions && (
                                       <TableHeader>Actions</TableHeader>
@@ -3072,7 +3152,7 @@ const ProvincialExemptionDetailsPage = () => {
                                   </TableRow>
                                 </TableHead>
                                 <TableBody>
-                                  {applications.map((application) => {
+                                  {sortedApplications.map((application) => {
                                     const path = applicationRecordPath(application)
                                     return (
                                       <TableRow key={application.applicationNumber}>
@@ -3224,14 +3304,36 @@ const ProvincialExemptionDetailsPage = () => {
                             <Table size="md" useZebraStyles>
                               <TableHead>
                                 <TableRow>
-                                  <TableHeader>Permit number</TableHeader>
+                                  <TableHeader
+                                    isSortable
+                                    isSortHeader={permitSort?.field === 'permitNumber'}
+                                    sortDirection={
+                                      permitSort?.field === 'permitNumber'
+                                        ? toCarbonSortDirection(permitSort.direction)
+                                        : 'NONE'
+                                    }
+                                    onClick={() => sortPermitsBy('permitNumber')}
+                                  >
+                                    Permit number
+                                  </TableHeader>
                                   <TableHeader>Total volume (m³)</TableHeader>
                                   <TableHeader>Status</TableHeader>
-                                  <TableHeader>Issued date</TableHeader>
+                                  <TableHeader
+                                    isSortable
+                                    isSortHeader={permitSort?.field === 'permitIssueDate'}
+                                    sortDirection={
+                                      permitSort?.field === 'permitIssueDate'
+                                        ? toCarbonSortDirection(permitSort.direction)
+                                        : 'NONE'
+                                    }
+                                    onClick={() => sortPermitsBy('permitIssueDate')}
+                                  >
+                                    Issued date
+                                  </TableHeader>
                                 </TableRow>
                               </TableHead>
                               <TableBody>
-                                {visiblePermitRows.map((row) => {
+                                {sortedPermitRows.map((row) => {
                                   const label =
                                     row.permitStatus.trim().toUpperCase() === 'ACTIVE'
                                       ? `${row.permitNumber} (Pending)`
