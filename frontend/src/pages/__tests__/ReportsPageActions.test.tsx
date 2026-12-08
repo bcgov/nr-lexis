@@ -750,6 +750,95 @@ describe('Reports Page Actions', () => {
     })
   })
 
+  it('selects all of a multi-region user regions by default', async () => {
+    mockedUseAuth.mockReturnValue(
+      createTestAuthContext({
+        capabilities: createTestCapabilities({
+          grantedActions: ['/permitLedgerReport'],
+          actionRegions: { permitledgerreport: ['1908', '1909', '1910'] },
+        }),
+      }),
+    )
+    mockedFetchReportOptions.mockResolvedValueOnce({
+      ...emptyReportOptions(),
+      defaultRegion: '1908',
+      regions: [
+        { value: '1903', label: 'Cariboo Natural Resource Region' },
+        { value: '1908', label: 'Skeena Natural Resource Region' },
+        { value: '1909', label: 'South Coast Natural Resource Region' },
+        { value: '1910', label: 'West Coast Natural Resource Region' },
+      ],
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/reports?report=permitLedgerReport']}>
+        <Routes>
+          <Route path="/reports" element={<ReportsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('heading', { name: 'Permits report' })
+    await waitFor(() => {
+      expect(mockedFetchReportOptions).toHaveBeenCalledTimes(1)
+    })
+    expect(
+      await screen.findByRole('combobox', { name: /^Region\s*Total items selected:\s*3/ }),
+    ).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Generate report' }))
+
+    await waitFor(() => {
+      expect(mockedRunReport).toHaveBeenCalledWith(
+        expect.objectContaining({
+          reportId: 'permitLedgerReport',
+          values: expect.objectContaining({ region: '1908,1909,1910' }),
+        }),
+      )
+    })
+  })
+
+  it('defaults a regional application report to the first of the user regions', async () => {
+    mockedUseAuth.mockReturnValue(
+      createTestAuthContext({
+        capabilities: createTestCapabilities({
+          grantedActions: ['/applicationReport'],
+          actionRegions: { applicationreport: ['1908', '1909'] },
+        }),
+      }),
+    )
+    mockedFetchReportOptions.mockResolvedValueOnce({
+      ...emptyReportOptions(),
+      regions: [
+        { value: '1903', label: 'Cariboo Natural Resource Region' },
+        { value: '1908', label: 'Skeena Natural Resource Region' },
+        { value: '1909', label: 'South Coast Natural Resource Region' },
+      ],
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/reports?report=applicationReport']}>
+        <Routes>
+          <Route path="/reports" element={<ReportsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('heading', { name: 'Application report' })
+    await waitFor(() => {
+      expect(mockedFetchReportOptions).toHaveBeenCalledTimes(1)
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Generate report' }))
+
+    await waitFor(() => {
+      expect(mockedRunReport).toHaveBeenCalledWith(
+        expect.objectContaining({
+          reportId: 'applicationReport',
+          values: expect.objectContaining({ region: '1908' }),
+        }),
+      )
+    })
+  })
+
   it('submits all regions after explicitly clearing the configured default region', async () => {
     mockReportPermissions()
     mockedFetchReportOptions.mockResolvedValueOnce({
