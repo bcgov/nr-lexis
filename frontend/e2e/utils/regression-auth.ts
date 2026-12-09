@@ -65,6 +65,8 @@ const baseOrigin = new URL(E2E_BASE_URL).origin
 const LOGIN_SESSION_TIMEOUT_MS = 90_000
 // A dropped TEST connection can stall a sign-in hop; start over once from the app root.
 const LOGIN_ATTEMPTS = 2
+// The sign-in loop handles late pages, so a stalled one is never awaited past this.
+const LOGIN_PAGE_LOAD_TIMEOUT_MS = 30_000
 const LOGIN_PROMPT_CLICK_TIMEOUT_MS = 5_000
 const LOGIN_BUTTON_VISIBLE_TIMEOUT_MS = 10_000
 const LOGIN_BUTTON_CLICK_TIMEOUT_MS = 15_000
@@ -742,7 +744,9 @@ const fillCredentialScreen = async (
   if (await isShown(submitButton)) await submitButton.click()
   else await (passwordInput ?? usernameInput)?.press('Enter')
 
-  await page.waitForLoadState('domcontentloaded').catch(() => undefined)
+  await page
+    .waitForLoadState('domcontentloaded', { timeout: LOGIN_PAGE_LOAD_TIMEOUT_MS })
+    .catch(() => undefined)
   return true
 }
 
@@ -807,9 +811,11 @@ const loginWithConfig = async (page: Page, config: LoginConfig): Promise<void> =
     }
 
     await clickLoginButton(page, config)
-    await page.waitForLoadState('domcontentloaded').catch(() => undefined)
-
     const deadline = Date.now() + LOGIN_SESSION_TIMEOUT_MS
+    await page
+      .waitForLoadState('domcontentloaded', { timeout: LOGIN_PAGE_LOAD_TIMEOUT_MS })
+      .catch(() => undefined)
+
     const submittedScreens = new Set<string>()
     let secondFactorCodeSubmitted = false
     while (Date.now() < deadline) {

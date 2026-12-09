@@ -338,7 +338,7 @@ describe('mutating regression requests', () => {
       successfulResponse,
     )
     expect(Date.now() - start).toBeGreaterThanOrEqual(110_000)
-    expect(Date.now() - start).toBeLessThan(150_000)
+    expect(Date.now() - start).toBeLessThan(240_000)
   })
 
   it('fails after the bounded connection-recovery window', async () => {
@@ -349,9 +349,9 @@ describe('mutating regression requests', () => {
     const { page } = pageWithGet(vi.fn(), { advanceTimersWhenWaiting: true })
     Object.assign(page.request, { post: request })
     await expect(postWithCsrf(page, '/api/lexis/fixture')).rejects.toThrow(
-      'did not recover within 150s',
+      'did not recover within 240s',
     )
-    expect(Date.now() - start).toBe(150_000)
+    expect(Date.now() - start).toBe(240_000)
   })
 
   it.each([

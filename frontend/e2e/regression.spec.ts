@@ -24,6 +24,7 @@ import {
   putWithCsrf,
   redactedTextSnippet,
 } from './utils/regression-auth'
+import { E2E_TIMEOUT_MS } from './playwright-config'
 import { E2E_BASE_URL } from './utils'
 import { redirectExternalLogoutToLoginShell } from './utils/logout'
 import { gotoWithRecovery } from './utils/navigation'
@@ -2304,7 +2305,7 @@ test.describe('TEST IDIR admin regression', () => {
   })
 
   test('generates each active legacy-equivalent report artifact', async () => {
-    test.setTimeout(300_000)
+    test.setTimeout(E2E_TIMEOUT_MS + 60_000)
     const page = await authenticatedIdirPage()
     const reportOptions = await readJsonResponse<GenericOptionsResponse>(
       await getWithAuth(page, '/api/lexis/reports/options'),
@@ -4180,7 +4181,7 @@ test.describe('TEST IDIR admin regression', () => {
   })
 
   test('creates, edits, emails, terminalizes, and cleans up provincial records', async () => {
-    test.setTimeout(420_000)
+    test.setTimeout(E2E_TIMEOUT_MS + 180_000)
     test.skip(
       !isSharedTestRegressionBaseUrl(E2E_BASE_URL),
       'Persistent provincial CRUD regression runs only against shared TEST.',
