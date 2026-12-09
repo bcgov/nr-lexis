@@ -57,6 +57,9 @@ class RegressionWorkflowDefaultsTest {
         .contains("continue-on-error: true")
         .contains("regression-result:")
         .contains("needs: [credentialed-regression]")
+        .contains(
+            "if: ${{ always() && github.ref == format('refs/heads/{0}', "
+                + "github.event.repository.default_branch) }}")
         .contains("needs.credentialed-regression.outputs.regression-outcome")
         .contains("TEST regression failed.");
   }
