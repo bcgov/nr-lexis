@@ -357,6 +357,33 @@ test.describe('navigation transport recovery', () => {
     expect(probes).toBe(2)
   })
 
+  test('recovers a stalled SSO session renewal that leaves the loading shell', async ({ page }) => {
+    const sso = 'https://sso.example.test'
+    let documents = 0
+    let renewals = 0
+    await page.route(`${sso}/**`, async (route) => {
+      renewals += 1
+      if (renewals === 1) return
+      await route.fulfill({
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': origin },
+        body: '{}',
+      })
+    })
+    await page.route(`${origin}/**`, async (route) => {
+      documents += 1
+      await route.fulfill({
+        contentType: 'text/html',
+        body: `<div id="root"><p>Loading session…</p></div><script>fetch("${sso}/protocol/openid-connect/token", { method: "POST" }).then(() => { document.getElementById("root").innerHTML = "<h1>Advertising list</h1>" })</script>`,
+      })
+    })
+    await gotoWithRecovery(page, `${origin}/reports/biweeklyListing`, {
+      ready: page.getByRole('heading', { name: 'Advertising list' }),
+    })
+    expect(documents).toBe(2)
+    expect(renewals).toBe(2)
+  })
+
   test('lets a successful IDIR click finish a slow federated navigation', async ({ page }) => {
     await page.route('**/*', async (route) => {
       if (new URL(route.request().url()).pathname === '/slow-federation') {

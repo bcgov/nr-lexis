@@ -8,6 +8,9 @@ const TRANSIENT_NAVIGATION_ERROR =
 const GATEWAY_STATUSES = new Set([502, 503, 504])
 const MODULE_LOAD_ERROR =
   /Failed to fetch dynamically imported module|Importing a module script failed/i
+// The app renews an expiring session with SSO, on another origin, before it loads capabilities.
+const SSO_SESSION_RENEWAL_PATH =
+  /\/(?:\.well-known\/openid-configuration|protocol\/openid-connect\/token)$/
 
 type NavigationOptions = NonNullable<Parameters<Page['goto']>[1]> & { ready?: Locator }
 
@@ -26,7 +29,12 @@ export const gotoWithRecovery = async (
     ['fetch', 'xhr'].includes(request.resourceType()) &&
     new URL(request.url()).pathname === '/api/lexis/session/capabilities'
 
+  const isSsoSessionRenewal = (request: Request): boolean =>
+    ['fetch', 'xhr'].includes(request.resourceType()) &&
+    SSO_SESSION_RENEWAL_PATH.test(new URL(request.url()).pathname)
+
   const isFrontendResource = (request: Request): boolean => {
+    if (isSsoSessionRenewal(request)) return true
     const resourceUrl = new URL(request.url())
     return (
       request.method() === 'GET' &&
@@ -72,9 +80,12 @@ export const gotoWithRecovery = async (
     }
     const onResponse = (response: Response) => {
       if (!attemptRequests.has(response.request())) return
-      // An expired session legitimately renders the login shell. Its readiness assertion
-      // still fails if the caller requires authenticated content instead of the login button.
+      // An expired session legitimately renders the login shell, whether LEXIS answers 401 or
+      // SSO refuses the renewal. Its readiness assertion still fails if the caller requires
+      // authenticated content instead of the login button.
       if (response.status() === 401 && isSessionBootstrap(response.request())) return
+      if (isSsoSessionRenewal(response.request()) && !GATEWAY_STATUSES.has(response.status()))
+        return
       if (GATEWAY_STATUSES.has(response.status())) {
         interruptedResource = true
         // Chromium can also report ERR_ABORTED for this same unsuccessful resource.
