@@ -96,7 +96,8 @@ regression coverage uses a separate TEST-only Playwright config.
   on the requested endpoint and unexpected login redirects remain visible failures. POST/PUT/DELETE
   retry only an explicit connection refusal before sending, with redirect following and implicit
   retries disabled. They do not retry ambiguous resets, timeouts, or HTTP responses; the existing
-  single auth-refresh retry remains unchanged.
+  single auth-refresh retry remains unchanged. Report generation POSTs only read, so they also
+  retry resets and timeouts within the same recovery window.
 - Both the regression config and workflow use `safe-regression-reporter.ts`. Public output contains
   static test names, counts, failure categories, source locations, and fixed recovery messages. Raw
   exceptions, headers, assertion values, page contents, attachments, and arbitrary test

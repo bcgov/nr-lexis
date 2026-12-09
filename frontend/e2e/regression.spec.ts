@@ -20,6 +20,7 @@ import {
   hasIdirCredentials,
   isSafeCredentialedRegressionBaseUrl,
   loginWithIdir,
+  postReadOnlyReportWithCsrf,
   postWithCsrf,
   putWithCsrf,
   redactedTextSnippet,
@@ -1545,7 +1546,7 @@ const postAdvertisingListReport = async (
   format: 'PDF' | 'CSV',
 ): Promise<APIResponse> => {
   const advertisingDate = await firstCurrentScheduleAdvertisingDate(page)
-  return postWithCsrf(page, advertisingListReportEndpoint, {
+  return postReadOnlyReportWithCsrf(page, advertisingListReportEndpoint, {
     data: {
       parameters: {
         fromDate: advertisingDate,
@@ -2369,7 +2370,7 @@ test.describe('TEST IDIR admin regression', () => {
     ]
 
     for (const report of reports) {
-      const response = await postWithCsrf(page, report.path, {
+      const response = await postReadOnlyReportWithCsrf(page, report.path, {
         data: { parameters: report.parameters, format: report.format },
       })
       const body = await readReportBody(response, report.source)

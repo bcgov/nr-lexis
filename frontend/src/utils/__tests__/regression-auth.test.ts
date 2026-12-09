@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   deleteWithCsrf,
   getWithAuth,
+  postReadOnlyReportWithCsrf,
   postWithCsrf,
   putWithCsrf,
 } from '../../../e2e/utils/regression-auth'
@@ -368,6 +369,25 @@ describe('mutating regression requests', () => {
     await expect(postWithCsrf(page, '/api/lexis/fixture')).rejects.toBe(error)
     expect(request).toHaveBeenCalledTimes(1)
     expect(waitForTimeout).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    'apiRequestContext.post: Timeout 30000ms exceeded.',
+    'apiRequestContext.post: read ECONNRESET',
+  ])('replays a read-only report request after: %s', async (message) => {
+    const request = vi
+      .fn()
+      .mockRejectedValueOnce(new Error(message))
+      .mockResolvedValue(successfulResponse)
+    const { page } = pageWithGet(vi.fn(), { advanceTimersWhenWaiting: true })
+    Object.assign(page.request, { post: request })
+    await expect(
+      postReadOnlyReportWithCsrf(page, '/api/lexis/reports/transportReport'),
+    ).resolves.toBe(successfulResponse)
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/attempt 1: transport failure; retry in 5000ms$/),
+    )
   })
 
   it.each([302, 401, 403, 409, 500, 502, 503])(
