@@ -14,7 +14,8 @@ permissions: {}
 jobs:
   credentialed-regression:
     name: TEST Regression (${{ matrix.project }})
-    if: github.ref_name == github.event.repository.default_branch
+    # The full ref, so a tag that shares the branch's name doesn't pass.
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     concurrency:
       group: ${{ format('{0}-test-browser', github.event.repository.name) }}
       cancel-in-progress: false
@@ -87,7 +88,7 @@ jobs:
   regression-result:
     name: TEST Regression Result
     needs: [credentialed-regression]
-    if: ${{ always() && github.ref_name == github.event.repository.default_branch }}
+    if: ${{ always() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     steps:

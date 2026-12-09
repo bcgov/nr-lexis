@@ -17,7 +17,8 @@ class RegressionWorkflowDefaultsTest {
         .contains("name: Regression")
         .contains(
             "E2E_BASE_URL: https://${{ github.event.repository.name }}-test.apps.gold.devops.gov.bc.ca")
-        .contains("if: github.ref_name == github.event.repository.default_branch")
+        .contains(
+            "if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)")
         .contains("environment:\n      name: test\n      deployment: false")
         .contains("E2E_IDIR_USER: ${{ secrets.E2E_IDIR_USER }}")
         .contains("E2E_IDIR_PASSWORD: ${{ secrets.E2E_IDIR_PASSWORD }}")
@@ -33,6 +34,7 @@ class RegressionWorkflowDefaultsTest {
         .contains("--config=playwright.regression.config.ts")
         .contains("--project=${{ matrix.project }}")
         .contains("--reporter=./e2e/safe-regression-reporter.ts")
+        .doesNotContain("github.ref_name")
         .doesNotContain("actions/upload-artifact")
         .doesNotContain("playwright-report")
         .doesNotContain("playwright install")
