@@ -358,6 +358,7 @@ describe('mutating regression requests', () => {
   it.each([
     'apiRequestContext.post: read ECONNRESET',
     'apiRequestContext.post: Timeout 30000ms exceeded.',
+    'apiRequestContext.post: aborted',
     'apiRequestContext.post: getaddrinfo ENOTFOUND synthetic.example.test',
     'apiRequestContext.post: socket hang up\nCall log:\n - data: connect ECONNREFUSED',
     'request payload could not be serialized',
@@ -374,6 +375,8 @@ describe('mutating regression requests', () => {
   it.each([
     'apiRequestContext.post: Timeout 30000ms exceeded.',
     'apiRequestContext.post: read ECONNRESET',
+    // Playwright's error when the connection closes before the response body finishes.
+    'apiRequestContext.post: aborted',
   ])('replays a read-only report request after: %s', async (message) => {
     const request = vi
       .fn()
