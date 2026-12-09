@@ -63,6 +63,10 @@ type AccessTokenDiagnostics = {
 const baseOrigin = new URL(E2E_BASE_URL).origin
 // Leaves room to wait out one 30-second code when a sign-in follows another closely.
 const LOGIN_SESSION_TIMEOUT_MS = 90_000
+// A dropped TEST connection can stall a sign-in hop; start over once from the app root.
+const LOGIN_ATTEMPTS = 2
+// The sign-in loop handles late pages, so a stalled one is never awaited past this.
+const LOGIN_PAGE_LOAD_TIMEOUT_MS = 30_000
 const LOGIN_PROMPT_CLICK_TIMEOUT_MS = 5_000
 const LOGIN_BUTTON_VISIBLE_TIMEOUT_MS = 10_000
 const LOGIN_BUTTON_CLICK_TIMEOUT_MS = 15_000
@@ -740,7 +744,9 @@ const fillCredentialScreen = async (
   if (await isShown(submitButton)) await submitButton.click()
   else await (passwordInput ?? usernameInput)?.press('Enter')
 
-  await page.waitForLoadState('domcontentloaded').catch(() => undefined)
+  await page
+    .waitForLoadState('domcontentloaded', { timeout: LOGIN_PAGE_LOAD_TIMEOUT_MS })
+    .catch(() => undefined)
   return true
 }
 
@@ -797,50 +803,59 @@ const loginWithConfig = async (page: Page, config: LoginConfig): Promise<void> =
     return
   }
 
-  await gotoAppRoot(page)
+  for (let attempt = 1; attempt <= LOGIN_ATTEMPTS; attempt += 1) {
+    await gotoAppRoot(page)
 
-  if (await isSessionAuthenticated(page)) {
-    return
-  }
-
-  await clickLoginButton(page, config)
-  await page.waitForLoadState('domcontentloaded').catch(() => undefined)
-
-  const deadline = Date.now() + LOGIN_SESSION_TIMEOUT_MS
-  const submittedScreens = new Set<string>()
-  let secondFactorCodeSubmitted = false
-  while (Date.now() < deadline) {
     if (await isSessionAuthenticated(page)) {
       return
     }
 
-    const loginError = await visibleLoginError(page)
-    if (loginError) {
-      throw new Error(
-        `${label} login was rejected by the identity provider: ${loginError}. Last page: ${await currentPageSummary(page)}.`,
-      )
+    await clickLoginButton(page, config)
+    const deadline = Date.now() + LOGIN_SESSION_TIMEOUT_MS
+    await page
+      .waitForLoadState('domcontentloaded', { timeout: LOGIN_PAGE_LOAD_TIMEOUT_MS })
+      .catch(() => undefined)
+
+    const submittedScreens = new Set<string>()
+    let secondFactorCodeSubmitted = false
+    while (Date.now() < deadline) {
+      if (await isSessionAuthenticated(page)) {
+        return
+      }
+
+      const loginError = await visibleLoginError(page)
+      if (loginError) {
+        throw new Error(
+          `${label} login was rejected by the identity provider: ${loginError}. Last page: ${await currentPageSummary(page)}.`,
+        )
+      }
+
+      // isVisible does not wait for a form to render. Keep handling late federation screens
+      // throughout the session budget, including when navigation has not left the app yet.
+      // The identity provider refuses a code it has already seen, so one is entered once.
+      secondFactorCodeSubmitted ||= await submitSecondFactorCode(page)
+      // Credentials come before the code, never after it.
+      if (!secondFactorCodeSubmitted) {
+        await fillCredentialScreen(page, username, password, submittedScreens)
+      }
+      await dismissPostSignInPrompt(page, username)
+      await page.waitForTimeout(Math.max(0, Math.min(1000, deadline - Date.now())))
+
+      const submittedLoginError = await visibleLoginError(page)
+      if (submittedLoginError) {
+        throw new Error(
+          `${label} login was rejected by the identity provider: ${submittedLoginError}. Last page: ${await currentPageSummary(page)}.`,
+        )
+      }
     }
 
-    // isVisible does not wait for a form to render. Keep handling late federation screens
-    // throughout the session budget, including when navigation has not left the app yet.
-    // The identity provider refuses a code it has already seen, so one is entered once.
-    secondFactorCodeSubmitted ||= await submitSecondFactorCode(page)
-    // Credentials come before the code, never after it.
-    if (!secondFactorCodeSubmitted) {
-      await fillCredentialScreen(page, username, password, submittedScreens)
-    }
-    await dismissPostSignInPrompt(page, username)
-    await page.waitForTimeout(Math.max(0, Math.min(1000, deadline - Date.now())))
-
-    const submittedLoginError = await visibleLoginError(page)
-    if (submittedLoginError) {
-      throw new Error(
-        `${label} login was rejected by the identity provider: ${submittedLoginError}. Last page: ${await currentPageSummary(page)}.`,
+    if (await isSessionAuthenticated(page)) return
+    if (attempt < LOGIN_ATTEMPTS) {
+      console.warn(
+        `[LEXIS login] ${new Date().toISOString()} attempt ${attempt}: no session; restarting sign-in`,
       )
     }
   }
-
-  if (await isSessionAuthenticated(page)) return
   throw new Error(
     `${label} login did not establish a LEXIS session. Last page: ${await currentPageSummary(page)}, heading "${await currentHeading(page)}". ${await authDiagnostics(page)}.`,
   )
@@ -904,7 +919,9 @@ const requestWithConnectionRecovery = async (
       await page.waitForTimeout(delay)
     }
   }
-  throw new Error('Regression API connection did not recover within 150s (ECONNREFUSED).')
+  throw new Error(
+    `Regression API connection did not recover within ${FRONTEND_RECOVERY_TIMEOUT_MS / 1_000}s (ECONNREFUSED).`,
+  )
 }
 
 export const postWithCsrf = async (

@@ -2,8 +2,8 @@ import { devices } from '@playwright/test'
 import type { PlaywrightTestConfig } from '@playwright/test'
 import { E2E_BASE_URL, LOCAL_E2E_CLIENT_ID, LOCAL_E2E_ISSUER_URI } from './utils'
 
-// Leave room for the 150-second frontend recovery window and the test's assertions.
-const E2E_TIMEOUT_MS = 240_000
+// Leave room for one frontend recovery window or a restarted sign-in, and the test's assertions.
+export const E2E_TIMEOUT_MS = 360_000
 
 const isRemoteE2E = !!process.env.CI && /^https?:\/\//.test(E2E_BASE_URL)
 

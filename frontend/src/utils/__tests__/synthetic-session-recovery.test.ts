@@ -104,7 +104,7 @@ describe('synthetic session frontend recovery', () => {
       expect.objectContaining({ waitUntil: 'load', timeout: 10_000 }),
     )
     expect(Date.now() - start).toBeGreaterThanOrEqual(110_000)
-    expect(Date.now() - start).toBeLessThan(150_000)
+    expect(Date.now() - start).toBeLessThan(240_000)
     expect(events.eventNames()).toEqual([])
   })
 
@@ -128,7 +128,7 @@ describe('synthetic session frontend recovery', () => {
       clientId: 'synthetic-client',
     })
     expect(Date.now() - start).toBeGreaterThanOrEqual(110_000)
-    expect(Date.now() - start).toBeLessThan(150_000)
+    expect(Date.now() - start).toBeLessThan(240_000)
     expect(response.dispose).toHaveBeenCalledOnce()
     const callsAfterRecovery = get.mock.calls.length
     await installSyntheticOidcSession(page, sessionOptions)
@@ -172,7 +172,7 @@ describe('synthetic session frontend recovery', () => {
     expect(addInitScript).not.toHaveBeenCalled()
   })
 
-  it('stops at 150 seconds for a persistent runtime config outage', async () => {
+  it('stops at 240 seconds for a persistent runtime config outage', async () => {
     const { installSyntheticOidcSession } = await import('../../../e2e/utils')
     const start = Date.now()
     const get = vi.fn(async (_url: string, options: { timeout: number }) => {
@@ -182,9 +182,9 @@ describe('synthetic session frontend recovery', () => {
     const { page, addInitScript } = syntheticPage(get)
 
     await expect(installSyntheticOidcSession(page, sessionOptions)).rejects.toThrow(
-      'runtime config did not recover within 150s',
+      'runtime config did not recover within 240s',
     )
-    expect(Date.now() - start).toBe(150_000)
+    expect(Date.now() - start).toBe(240_000)
     expect(addInitScript).not.toHaveBeenCalled()
   })
 

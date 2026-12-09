@@ -167,7 +167,6 @@ const startAuthorizationProbe = async () => {
 }
 
 test.describe('session timeout regression', () => {
-  test.describe.configure({ timeout: 240_000 })
   test('refreshes an expired token before direct regression API calls', async ({ page }) => {
     const nowSeconds = Math.floor(Date.now() / 1000)
     const syntheticSession = await installSyntheticOidcSession(page, {
@@ -434,8 +433,7 @@ test.describe('session timeout regression', () => {
       .toBeNull()
     expect(refreshRequests).toBe(1)
 
-    await page.reload()
-    await expect(idirLogin).toBeVisible()
+    await gotoWithRecovery(page, new URL('/', E2E_BASE_URL).toString(), { ready: idirLogin })
     expect(refreshRequests).toBe(1)
   })
 
