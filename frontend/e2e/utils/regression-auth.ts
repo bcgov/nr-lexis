@@ -79,7 +79,7 @@ const ACCESS_TOKEN_ACTIVITY_REFRESH_TIMEOUT_MS = (ACCESS_TOKEN_REFRESH_WINDOW_SE
 const ACCESS_TOKEN_RELOAD_REFRESH_TIMEOUT_MS = 30_000
 const JWT_PATTERN = /^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/
 const TRANSIENT_REQUEST_ERROR =
-  /\b(?:EAI_AGAIN|ECONNREFUSED|ECONNRESET|EHOSTUNREACH|ENETUNREACH|ENOTFOUND|ETIMEDOUT)\b|socket hang up|network socket disconnected|apiRequestContext\.get: Timeout \d+ms exceeded/i
+  /\b(?:EAI_AGAIN|ECONNREFUSED|ECONNRESET|EHOSTUNREACH|ENETUNREACH|ENOTFOUND|ETIMEDOUT)\b|socket hang up|network socket disconnected|apiRequestContext\.(?:get|post): (?:Timeout \d+ms exceeded|aborted\b)/i
 const CONNECTION_NOT_ESTABLISHED =
   /^apiRequestContext\.(?:post|put|delete): connect ECONNREFUSED\b/i
 const LOGIN_ERROR_TEXT =
@@ -895,18 +895,21 @@ export const expectAccessiblePage = async (
 const requestWithConnectionRecovery = async (
   page: Page,
   request: (timeout: number) => Promise<APIResponse>,
+  replayableFailure: RegExp = CONNECTION_NOT_ESTABLISHED,
 ): Promise<APIResponse> => {
   const deadline = Date.now() + FRONTEND_RECOVERY_TIMEOUT_MS
   let attempt = 0
   while (Date.now() < deadline) {
     attempt += 1
+    let failure: string
     try {
       return await request(Math.max(1, Math.min(30_000, deadline - Date.now())))
     } catch (error) {
-      // A refused TCP connection sent no HTTP request. Never replay an ambiguous timeout,
-      // reset, HTTP error, save, or email whose request may already have reached the server.
       const firstLine = (error instanceof Error ? error.message : String(error)).split('\n')[0]
-      if (!CONNECTION_NOT_ESTABLISHED.test(firstLine)) throw error
+      if (!replayableFailure.test(firstLine)) throw error
+      failure = CONNECTION_NOT_ESTABLISHED.test(firstLine)
+        ? 'connection refused before send'
+        : 'transport failure'
     }
     const delay = Math.min(
       attempt === 1 ? 5_000 : attempt === 2 ? 10_000 : 20_000,
@@ -914,37 +917,55 @@ const requestWithConnectionRecovery = async (
     )
     if (delay > 0) {
       console.warn(
-        `[LEXIS request] ${new Date().toISOString()} attempt ${attempt}: connection refused before send; retry in ${delay}ms`,
+        `[LEXIS request] ${new Date().toISOString()} attempt ${attempt}: ${failure}; retry in ${delay}ms`,
       )
       await page.waitForTimeout(delay)
     }
   }
   throw new Error(
-    `Regression API connection did not recover within ${FRONTEND_RECOVERY_TIMEOUT_MS / 1_000}s (ECONNREFUSED).`,
+    `Regression API connection did not recover within ${FRONTEND_RECOVERY_TIMEOUT_MS / 1_000}s.`,
   )
 }
 
+const postWithRecovery = (
+  page: Page,
+  path: string,
+  options: PostWithCsrfOptions,
+  replayableFailure: RegExp,
+): Promise<APIResponse> =>
+  requestWithConnectionRecovery(
+    page,
+    (timeout) =>
+      requestWithAuthRefresh(page, (headers) =>
+        page.request.post(path, {
+          ...options,
+          headers: {
+            ...options.headers,
+            ...headers,
+          },
+          failOnStatusCode: false,
+          maxRedirects: 0,
+          maxRetries: 0,
+          timeout,
+        }),
+      ),
+    replayableFailure,
+  )
+
+// A refused TCP connection sent no HTTP request. Never replay an ambiguous timeout,
+// reset, HTTP error, save, or email whose request may already have reached the server.
 export const postWithCsrf = async (
   page: Page,
   path: string,
   options: PostWithCsrfOptions = {},
-): Promise<APIResponse> => {
-  return requestWithConnectionRecovery(page, (timeout) =>
-    requestWithAuthRefresh(page, (headers) =>
-      page.request.post(path, {
-        ...options,
-        headers: {
-          ...options.headers,
-          ...headers,
-        },
-        failOnStatusCode: false,
-        maxRedirects: 0,
-        maxRetries: 0,
-        timeout,
-      }),
-    ),
-  )
-}
+): Promise<APIResponse> => postWithRecovery(page, path, options, CONNECTION_NOT_ESTABLISHED)
+
+// Report generation only reads, so a timed-out or dropped report request is safe to send again.
+export const postReadOnlyReportWithCsrf = async (
+  page: Page,
+  path: string,
+  options: PostWithCsrfOptions = {},
+): Promise<APIResponse> => postWithRecovery(page, path, options, TRANSIENT_REQUEST_ERROR)
 
 export const putWithCsrf = async (
   page: Page,
