@@ -43,6 +43,9 @@ describe('credentialed regression reporter', () => {
     reporter.onStdErr(
       '[LEXIS navigation] 2026-09-14T21:52:45.534Z attempt 1: document transport failure; retry in 5000ms\n',
     )
+    reporter.onStdErr(
+      '[LEXIS login] 2026-09-14T21:52:45.534Z attempt 1: no session; restarting sign-in\n',
+    )
     reporter.onEnd({ status: 'failed' } as FullResult)
 
     const log = output.mock.calls.flat().join('\n')
@@ -51,6 +54,7 @@ describe('credentialed regression reporter', () => {
     expect(log).toContain('Transport failure: ECONNREFUSED')
     expect(log).toContain('e2e/regression.spec.ts:2304:24')
     expect(log).toContain('document transport failure; retry in 5000ms')
+    expect(log).toContain('attempt 1: no session; restarting sign-in')
     expect(log).toContain('Regression failed: 1 failed')
   })
 

@@ -70,11 +70,11 @@ describe('regression navigation recovery', () => {
     vi.restoreAllMocks()
   })
 
-  it('survives a 110-second connection interruption and removes listeners afterward', async () => {
+  it('survives a 200-second connection interruption and removes listeners afterward', async () => {
     const { page, events, goto, ready } = createPage()
     const start = Date.now()
     goto.mockImplementation(async () => {
-      if (Date.now() - start < 110_000) {
+      if (Date.now() - start < 200_000) {
         vi.advanceTimersByTime(10_000)
         throw new Error('page.goto: net::ERR_CONNECTION_REFUSED')
       }
@@ -82,8 +82,8 @@ describe('regression navigation recovery', () => {
     })
 
     await expect(gotoWithRecovery(page, target, { ready })).resolves.toBeDefined()
-    expect(Date.now() - start).toBeGreaterThanOrEqual(110_000)
-    expect(Date.now() - start).toBeLessThan(150_000)
+    expect(Date.now() - start).toBeGreaterThanOrEqual(200_000)
+    expect(Date.now() - start).toBeLessThan(240_000)
     expect(events.eventNames()).toEqual([])
     expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain('private-fixture')
   })
@@ -96,8 +96,8 @@ describe('regression navigation recovery', () => {
       throw new Error('page.goto: net::ERR_TIMED_OUT')
     })
 
-    await expect(gotoWithRecovery(page, target)).rejects.toThrow('did not recover within 150s')
-    expect(Date.now() - start).toBe(150_000)
+    await expect(gotoWithRecovery(page, target)).rejects.toThrow('did not recover within 240s')
+    expect(Date.now() - start).toBe(240_000)
     expect(events.eventNames()).toEqual([])
   })
 

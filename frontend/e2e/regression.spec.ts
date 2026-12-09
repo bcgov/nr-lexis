@@ -1799,7 +1799,7 @@ const expectLowercasePackageSearch = async (
 
 test.describe('TEST IDIR admin regression', () => {
   // Allow bounded navigation recovery without replaying mutation tests.
-  test.describe.configure({ retries: 0, timeout: 240_000 })
+  test.describe.configure({ retries: 0 })
   test.skip(!hasIdirCredentials(), 'IDIR e2e credentials are not configured.')
 
   let idirContext: BrowserContext | undefined

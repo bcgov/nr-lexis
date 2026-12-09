@@ -1158,10 +1158,11 @@ test.describe('Provincial permit parity regressions', () => {
             ? { permitStatus: 'ACT', permitReceiptNo: 'TEST-RECEIPT' }
             : { permitStatus: 'COM', permitReceiptNo: '' },
       })
-      await page.reload()
-      await expect(page.locator('.lexis-page-header')).toContainText(
-        choice === 'Cancel' ? 'Active' : 'Payment pending',
-      )
+      await gotoSyntheticRoute(page, '/provincial/permit/91001', {
+        ready: page
+          .locator('.lexis-page-header')
+          .filter({ hasText: choice === 'Cancel' ? 'Active' : 'Payment pending' }),
+      })
       if (choice === 'Cancel') {
         await selectTab(page, 'Fees')
         await expect(page.getByRole('textbox', { name: 'Receipt number' })).toHaveValue(

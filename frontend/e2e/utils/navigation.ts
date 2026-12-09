@@ -1,6 +1,7 @@
 import { errors, type Locator, type Page, type Request, type Response } from '@playwright/test'
 
-export const FRONTEND_RECOVERY_TIMEOUT_MS = 150_000
+// Connections from CI runners to TEST can drop for about three minutes at a time.
+export const FRONTEND_RECOVERY_TIMEOUT_MS = 240_000
 const DOCUMENT_TIMEOUT_MS = 10_000
 const RENDER_TIMEOUT_MS = 30_000
 const TRANSIENT_NAVIGATION_ERROR =

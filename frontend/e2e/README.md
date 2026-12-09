@@ -81,16 +81,17 @@ regression coverage uses a separate TEST-only Playwright config.
 - Credentialed regression jobs are scoped to the `test` GitHub environment, so dev preview deploys
   stay on smoke coverage.
 - Credentialed page loads and the session-timeout setup recover from connection failures, frontend
-  502/503/504 responses, and interrupted or empty app shells for at most 150 seconds. Pending
+  502/503/504 responses, and interrupted or empty app shells for at most 240 seconds. Pending
   startup GETs, including session capabilities, also permit recovery after a render timeout.
   Individual document attempts take at most 10 seconds, with 5/10/20-second backoff; rendering
   retains its 30-second limit per attempt. Recovery logs contain only timing and failure categories.
-- These suites allow four minutes per test so recovery can finish. IDIR login runs inside each test
+- These suites allow six minutes per test so recovery can finish. IDIR login runs inside each test
   using the shared browser session, rather than in `beforeAll`, so one login failure does not
   prevent the remaining tests from executing. Credentialed test bodies still have zero retries:
   saves and cleanup are never replayed by navigation recovery. Wrong headings on rendered pages,
   denied/missing resources, and unrelated JavaScript errors remain failures.
-- IDIR button actionability and federated-navigation completion have separate waits. Authenticated
+- IDIR button actionability and federated-navigation completion have separate waits. A sign-in that
+  stalls without an identity-provider error restarts once from the app root. Authenticated
   API GETs retain bounded transport retries but do not follow redirects, so custom CSRF headers stay
   on the requested endpoint and unexpected login redirects remain visible failures. POST/PUT/DELETE
   retry only an explicit connection refusal before sending, with redirect following and implicit
@@ -133,8 +134,8 @@ regression coverage uses a separate TEST-only Playwright config.
 
 ## Run commands
 
-Basic E2E uses the same 150-second bounded recovery for synthetic page navigation and runtime-config
-GETs, within a four-minute test limit. Config reads retry transport failures and HTTP 502/503/504;
+Basic E2E uses the same 240-second bounded recovery for synthetic page navigation and runtime-config
+GETs, within a six-minute test limit. Config reads retry transport failures and HTTP 502/503/504;
 other HTTP errors fail immediately. Successful runtime configuration stays cached for the worker.
 These helpers do not replay test bodies or API writes. Resource failures are scoped to the
 navigation attempt that started the request, so late cancellations or responses from a timed-out
@@ -142,7 +143,7 @@ attempt cannot fail the next attempt.
 
 Synthetic navigation requires a `ready` locator for the expected page content (or the loading
 indicator when testing loading states), so interrupted scripts can recover before assertions begin.
-The mocked parity regression specs also use the four-minute test limit.
+The mocked parity regression specs also use the six-minute test limit.
 
 ```bash
 npm run e2e
