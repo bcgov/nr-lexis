@@ -184,6 +184,10 @@ Change the **Status** in **Edit permit details**.
 - **Active**, from Complete or Payment pending, also cancels the active
   invoices and reopens the permit for changes.
 - A Cancelled or Expired permit can't be set back to Active.
+- Before it saves a permit as Cancelled, LEXIS asks **Cancel permit?**
+  Choose **Keep permit** to go back without saving, or **Cancel permit** to
+  cancel it. For a Complete or Payment pending permit, the window also
+  reminds you to remove the cancelling invoice in GBMS.
 - To replace an issued permit, set it back to **Active**, make the
   correction and complete it again. The new invoice replaces the earlier
   one.
