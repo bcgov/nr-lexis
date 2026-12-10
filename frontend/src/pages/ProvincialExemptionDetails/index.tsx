@@ -691,6 +691,7 @@ const ProvincialExemptionDetailsPage = () => {
   const [editingSection, setEditingSection] = useState<ExemptionEditSection | null>(null)
   const editing = editingSection !== null
   const [saving, setSaving] = useState(false)
+  const [cancelExemptionConfirmationOpen, setCancelExemptionConfirmationOpen] = useState(false)
   const [renamedExemptionNumber, setRenamedExemptionNumber] = useState<string | null>(null)
   const [approving, setApproving] = useState(false)
   const [approvalConfirmationOpen, setApprovalConfirmationOpen] = useState(false)
@@ -1368,6 +1369,8 @@ const ProvincialExemptionDetailsPage = () => {
       : ''
   const cancelledBlanketOic = persistedTypeCode === 'B' && persistedStatusCode === 'CAN'
   const cancelledExemption = persistedStatusCode === 'CAN'
+  const savingExemptionAsCancelled =
+    !cancelledExemption && editForm?.exemptionStatusCode.trim().toUpperCase() === 'CAN'
   // A cancelled Ministerial exemption can be reopened to New or set back to Active, and a
   // cancelled OIC exemption set back to Active; a cancelled Blanket OIC exemption stays read-only.
   const reactivatesCancelledOic = cancelledExemption && persistedTypeCode === 'O'
@@ -1706,180 +1709,190 @@ const ProvincialExemptionDetailsPage = () => {
     [exemptionNumber, refreshPermitData],
   )
 
-  const onSaveExemption = useCallback(async (): Promise<boolean> => {
-    if (!detail || !editContextLoaded || saving) return false
-    setSaveAttempted(true)
-    if (saveBlocker || !editForm) {
-      resetFieldErrors()
-      return false
-    }
-    if (!canSaveExemption) return false
-    if (!isExemptionFormDirty) {
-      resetFieldErrors()
-      setSaveAttempted(false)
-      setActionResult(null)
-      sections.finishEditing()
-      return true
-    }
-    if (!showFieldErrors(sectionFieldErrors, () => tabsColumnRef.current)) return false
-    const resultSource = editingSection === 'fees' ? 'fees' : 'summary'
-    const saveErrorTitle =
-      resultSource === 'fees' ? 'Fees not saved.' : 'Exemption details not saved.'
-    setSaving(true)
-    setActionResult(null)
-    // A Fees save changes only the fee fields; every other value is sent as loaded.
-    const submittedForm: ExemptionEditForm =
-      editingSection === 'fees'
-        ? {
-            ...toEditForm(detail, editContext),
-            enableRateOverride: editForm.enableRateOverride,
-            feeRate: editForm.feeRate,
-          }
-        : editForm
-    let refreshingAfterSave = false
-    try {
-      const nextExemptionNumber =
-        currentTypeCode === 'O' && canEditSummaryFields
-          ? submittedForm.exemptionNumber.trim()
-          : detail.exemptionNumber
-      const result = await updateExemption({
-        exemptionNumber: nextExemptionNumber,
-        previousExemptionNumber: detail.exemptionNumber,
-        approvedVolume: submittedForm.approvedVolume,
-        approvalDate: submittedForm.approvalDate,
-        expiryDate: submittedForm.expiryDate,
-        otherConditions: submittedForm.otherConditions,
-        exemptionTypeCode: submittedForm.exemptionTypeCode,
-        exemptionStatusCode: submittedForm.exemptionStatusCode,
-        manageFeeRate: canManageFeeRate,
-        enableRateOverride: submittedForm.enableRateOverride,
-        feeRate: submittedForm.feeRate,
-        regionNumbers: submittedForm.regionNumbers,
-      })
-      if (!result.success) {
-        // A message shows on its field when this save could change that field, otherwise in the
-        // notice.
-        const editableFields: ExemptionEditField[] = [
-          ...(currentTypeCode === 'O' && canEditSummaryFields
-            ? (['exemptionNumber'] as const)
-            : []),
-          ...(canEditApprovalDate ? (['approvalDate'] as const) : []),
-          ...(canEditExpiryDate ? (['expiryDate'] as const) : []),
-        ]
-        const serverFieldErrors: FieldErrors<ExemptionEditField> = {}
-        const unmappedErrors: string[] = []
-        for (const error of result.errors) {
-          const fieldError = summaryServerFieldError(error.trim())
-          if (!fieldError || !editableFields.includes(fieldError.field)) {
-            unmappedErrors.push(error)
-            continue
-          }
-          const existing = serverFieldErrors[fieldError.field]
-          serverFieldErrors[fieldError.field] = existing
-            ? `${existing} ${fieldError.message}`
-            : fieldError.message
-        }
-        const mapped = hasFieldErrors(serverFieldErrors)
-        if (mapped) showFieldErrors(serverFieldErrors, () => tabsColumnRef.current)
-        if (!mapped || unmappedErrors.length > 0) {
-          setActionResult({
-            source: resultSource,
-            kind: 'error',
-            title: saveErrorTitle,
-            message: unmappedErrors.join(' ') || result.message,
-            focusOnReveal: !mapped,
-          })
-        }
+  const onSaveExemption = useCallback(
+    async (cancellationConfirmed = false): Promise<boolean> => {
+      if (!detail || !editContextLoaded || saving) return false
+      setSaveAttempted(true)
+      if (saveBlocker || !editForm) {
+        resetFieldErrors()
         return false
       }
-      const committedDetail: ProvincialExemptionDetail = {
-        ...detail,
-        exemptionNumber: result.exemptionNumber.trim() || nextExemptionNumber,
-        exemptionTypeCode: submittedForm.exemptionTypeCode,
-        exemptionStatusCode: submittedForm.exemptionStatusCode,
-        approvalDate: submittedForm.approvalDate || null,
-        expiryDate: submittedForm.expiryDate || null,
-        approvedVolume: Number(submittedForm.approvedVolume),
-        otherConditions: submittedForm.otherConditions || null,
-        blanketOic: submittedForm.exemptionTypeCode.trim().toUpperCase() === 'B',
+      if (!canSaveExemption) return false
+      if (!isExemptionFormDirty) {
+        resetFieldErrors()
+        setSaveAttempted(false)
+        setActionResult(null)
+        sections.finishEditing()
+        return true
       }
-      const committedContext: ExemptionEditContext = {
-        ...editContext,
-        rateOverrideEnabled: submittedForm.enableRateOverride,
-        fixedFeeRate: submittedForm.enableRateOverride ? formatFeeRate(submittedForm.feeRate) : '',
-        regionNumbers: submittedForm.regionNumbers,
+      if (!showFieldErrors(sectionFieldErrors, () => tabsColumnRef.current)) return false
+      if (!cancellationConfirmed && savingExemptionAsCancelled) {
+        setCancelExemptionConfirmationOpen(true)
+        return false
       }
-      setEditingSection(null)
-      if (committedDetail.exemptionNumber !== detail.exemptionNumber) {
-        // The old identifier no longer exists. Let the new route reload all linked data.
-        setRenamedExemptionNumber(committedDetail.exemptionNumber)
+      const resultSource = editingSection === 'fees' ? 'fees' : 'summary'
+      const saveErrorTitle =
+        resultSource === 'fees' ? 'Fees not saved.' : 'Exemption details not saved.'
+      setSaving(true)
+      setActionResult(null)
+      // A Fees save changes only the fee fields; every other value is sent as loaded.
+      const submittedForm: ExemptionEditForm =
+        editingSection === 'fees'
+          ? {
+              ...toEditForm(detail, editContext),
+              enableRateOverride: editForm.enableRateOverride,
+              feeRate: editForm.feeRate,
+            }
+          : editForm
+      let refreshingAfterSave = false
+      try {
+        const nextExemptionNumber =
+          currentTypeCode === 'O' && canEditSummaryFields
+            ? submittedForm.exemptionNumber.trim()
+            : detail.exemptionNumber
+        const result = await updateExemption({
+          exemptionNumber: nextExemptionNumber,
+          previousExemptionNumber: detail.exemptionNumber,
+          approvedVolume: submittedForm.approvedVolume,
+          approvalDate: submittedForm.approvalDate,
+          expiryDate: submittedForm.expiryDate,
+          otherConditions: submittedForm.otherConditions,
+          exemptionTypeCode: submittedForm.exemptionTypeCode,
+          exemptionStatusCode: submittedForm.exemptionStatusCode,
+          manageFeeRate: canManageFeeRate,
+          enableRateOverride: submittedForm.enableRateOverride,
+          feeRate: submittedForm.feeRate,
+          regionNumbers: submittedForm.regionNumbers,
+        })
+        if (!result.success) {
+          // A message shows on its field when this save could change that field, otherwise in the
+          // notice.
+          const editableFields: ExemptionEditField[] = [
+            ...(currentTypeCode === 'O' && canEditSummaryFields
+              ? (['exemptionNumber'] as const)
+              : []),
+            ...(canEditApprovalDate ? (['approvalDate'] as const) : []),
+            ...(canEditExpiryDate ? (['expiryDate'] as const) : []),
+          ]
+          const serverFieldErrors: FieldErrors<ExemptionEditField> = {}
+          const unmappedErrors: string[] = []
+          for (const error of result.errors) {
+            const fieldError = summaryServerFieldError(error.trim())
+            if (!fieldError || !editableFields.includes(fieldError.field)) {
+              unmappedErrors.push(error)
+              continue
+            }
+            const existing = serverFieldErrors[fieldError.field]
+            serverFieldErrors[fieldError.field] = existing
+              ? `${existing} ${fieldError.message}`
+              : fieldError.message
+          }
+          const mapped = hasFieldErrors(serverFieldErrors)
+          if (mapped) showFieldErrors(serverFieldErrors, () => tabsColumnRef.current)
+          if (!mapped || unmappedErrors.length > 0) {
+            setActionResult({
+              source: resultSource,
+              kind: 'error',
+              title: saveErrorTitle,
+              message: unmappedErrors.join(' ') || result.message,
+              focusOnReveal: !mapped,
+            })
+          }
+          return false
+        }
+        const committedDetail: ProvincialExemptionDetail = {
+          ...detail,
+          exemptionNumber: result.exemptionNumber.trim() || nextExemptionNumber,
+          exemptionTypeCode: submittedForm.exemptionTypeCode,
+          exemptionStatusCode: submittedForm.exemptionStatusCode,
+          approvalDate: submittedForm.approvalDate || null,
+          expiryDate: submittedForm.expiryDate || null,
+          approvedVolume: Number(submittedForm.approvedVolume),
+          otherConditions: submittedForm.otherConditions || null,
+          blanketOic: submittedForm.exemptionTypeCode.trim().toUpperCase() === 'B',
+        }
+        const committedContext: ExemptionEditContext = {
+          ...editContext,
+          rateOverrideEnabled: submittedForm.enableRateOverride,
+          fixedFeeRate: submittedForm.enableRateOverride
+            ? formatFeeRate(submittedForm.feeRate)
+            : '',
+          regionNumbers: submittedForm.regionNumbers,
+        }
+        setEditingSection(null)
+        if (committedDetail.exemptionNumber !== detail.exemptionNumber) {
+          // The old identifier no longer exists. Let the new route reload all linked data.
+          setRenamedExemptionNumber(committedDetail.exemptionNumber)
+          setActionResult({
+            source: resultSource,
+            kind: 'success',
+            title: resultSource === 'fees' ? 'Fees saved.' : 'Exemption details saved.',
+            message: '',
+          })
+          return true
+        }
+        setDetail(committedDetail)
+        setEditContext(committedContext)
+        setEditForm(toEditForm(committedDetail, committedContext))
         setActionResult({
           source: resultSource,
           kind: 'success',
           title: resultSource === 'fees' ? 'Fees saved.' : 'Exemption details saved.',
           message: '',
         })
-        return true
-      }
-      setDetail(committedDetail)
-      setEditContext(committedContext)
-      setEditForm(toEditForm(committedDetail, committedContext))
-      setActionResult({
-        source: resultSource,
-        kind: 'success',
-        title: resultSource === 'fees' ? 'Fees saved.' : 'Exemption details saved.',
-        message: '',
-      })
-      // The page stays busy until the refresh settles; only the notice shows early.
-      refreshingAfterSave = true
-      void refreshEditableData()
-        .catch((refreshError: unknown) => {
-          console.error(refreshError)
-          setApplicationsErrorMessage(
-            'Application links changed, but the current links could not be refreshed. Reload the page.',
-          )
-          setActionResult({
-            source: resultSource,
-            kind: 'warning',
-            message: `${result.message || 'The exemption was saved.'} Current data could not be refreshed; reload before making another change.`,
+        // The page stays busy until the refresh settles; only the notice shows early.
+        refreshingAfterSave = true
+        void refreshEditableData()
+          .catch((refreshError: unknown) => {
+            console.error(refreshError)
+            setApplicationsErrorMessage(
+              'Application links changed, but the current links could not be refreshed. Reload the page.',
+            )
+            setActionResult({
+              source: resultSource,
+              kind: 'warning',
+              message: `${result.message || 'The exemption was saved.'} Current data could not be refreshed; reload before making another change.`,
+            })
           })
+          .finally(() => setSaving(false))
+        return true
+      } catch (error) {
+        console.error(error)
+        setActionResult({
+          source: resultSource,
+          kind: 'error',
+          title: saveErrorTitle,
+          message: saveFailureMessage(error, 'Unable to save the exemption.'),
+          focusOnReveal: true,
         })
-        .finally(() => setSaving(false))
-      return true
-    } catch (error) {
-      console.error(error)
-      setActionResult({
-        source: resultSource,
-        kind: 'error',
-        title: saveErrorTitle,
-        message: saveFailureMessage(error, 'Unable to save the exemption.'),
-        focusOnReveal: true,
-      })
-      return false
-    } finally {
-      if (!refreshingAfterSave) setSaving(false)
-    }
-  }, [
-    canSaveExemption,
-    isExemptionFormDirty,
-    sections,
-    detail,
-    editContextLoaded,
-    editForm,
-    saveBlocker,
-    sectionFieldErrors,
-    resetFieldErrors,
-    showFieldErrors,
-    refreshEditableData,
-    saving,
-    canManageFeeRate,
-    editContext,
-    canEditApprovalDate,
-    canEditExpiryDate,
-    canEditSummaryFields,
-    currentTypeCode,
-    editingSection,
-  ])
+        return false
+      } finally {
+        if (!refreshingAfterSave) setSaving(false)
+      }
+    },
+    [
+      canSaveExemption,
+      isExemptionFormDirty,
+      sections,
+      detail,
+      editContextLoaded,
+      editForm,
+      saveBlocker,
+      savingExemptionAsCancelled,
+      sectionFieldErrors,
+      resetFieldErrors,
+      showFieldErrors,
+      refreshEditableData,
+      saving,
+      canManageFeeRate,
+      editContext,
+      canEditApprovalDate,
+      canEditExpiryDate,
+      canEditSummaryFields,
+      currentTypeCode,
+      editingSection,
+    ],
+  )
 
   const startEditingSection = (section: ExemptionEditSection) =>
     sections.startEditing(section, () => {
@@ -3612,6 +3625,21 @@ const ProvincialExemptionDetailsPage = () => {
           errorTitle="Failed to remove application"
           onClose={() => setApplicationPendingRemoval(null)}
           onConfirm={() => onRemoveApplication(applicationPendingRemoval)}
+        />
+      )}
+      {cancelExemptionConfirmationOpen && (
+        <ConfirmationModal
+          open
+          danger
+          title={`Cancel exemption ${currentDetail?.exemptionNumber ?? exemptionNumber ?? ''}?`}
+          description="Make sure Cancelled is the status you want."
+          cancelLabel="Keep exemption"
+          confirmLabel="Cancel exemption"
+          pendingLabel="Saving…"
+          onClose={() => setCancelExemptionConfirmationOpen(false)}
+          onConfirm={async () => {
+            await onSaveExemption(true)
+          }}
         />
       )}
       {approvalConfirmationOpen &&

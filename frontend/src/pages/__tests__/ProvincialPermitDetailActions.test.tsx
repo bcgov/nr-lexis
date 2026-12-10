@@ -659,6 +659,14 @@ const getActiveSectionSaveButton = () =>
 // A new Ministerial permit saves from the page header until its first complete save.
 const getNewPermitSaveButton = () => screen.getByRole('button', { name: 'Save permit' })
 
+const findCancelPermitConfirmation = () =>
+  screen.findByRole('dialog', { name: 'Cancel permit 777?' })
+
+const confirmCancelPermit = async () =>
+  userEvent.click(
+    within(await findCancelPermitConfirmation()).getByRole('button', { name: 'Cancel permit' }),
+  )
+
 const openBlanketOicPackageDeleteConfirmation = async () => {
   await selectPermitDetailTab('Items')
   const packageCard = await findBlanketOicPackageCard()
@@ -8993,6 +9001,7 @@ describe('Provincial Permit Detail Action Smoke', () => {
     await userEvent.clear(screen.getByLabelText('Issued date'))
     await userEvent.clear(screen.getByLabelText('Expiry date'))
     await userEvent.click(getActiveSectionSaveButton())
+    await confirmCancelPermit()
 
     await waitFor(() => {
       expect(mockedUpdatePermitDetail).toHaveBeenCalledWith(
@@ -9061,6 +9070,7 @@ describe('Provincial Permit Detail Action Smoke', () => {
         )
         await userEvent.selectOptions(screen.getByLabelText('Status'), targetStatus)
         await userEvent.click(getActiveSectionSaveButton())
+        if (targetStatus === 'CAN') await confirmCancelPermit()
 
         // A save that completes the permit reports at page level.
         const notice =
@@ -11348,6 +11358,7 @@ describe('Provincial Permit Detail Action Smoke', () => {
     await userEvent.clear(screen.getByLabelText('Permit request volume (m³)'))
     await userEvent.type(screen.getByLabelText('Permit request volume (m³)'), '0')
     await userEvent.click(getActiveSectionSaveButton())
+    await confirmCancelPermit()
 
     await waitFor(() => {
       expect(mockedUpdatePermitDetail).toHaveBeenCalledWith(
@@ -12073,6 +12084,149 @@ describe('Provincial Permit Detail Action Smoke', () => {
     )
   })
 
+  const openCancelPermitConfirmation = async () => {
+    await userEvent.click(await screen.findByRole('button', { name: /Edit permit(?: details)?/ }))
+    await userEvent.selectOptions(screen.getByLabelText('Status'), 'CAN')
+    await userEvent.click(getActiveSectionSaveButton())
+    return findCancelPermitConfirmation()
+  }
+
+  it('asks before saving an Active permit as Cancelled, without the GBMS warning', async () => {
+    configureActivePermit()
+    renderPermitDetails()
+
+    const confirmation = await openCancelPermitConfirmation()
+
+    expect(
+      within(confirmation).getByText('Cancelled permits cannot be reopened or edited.'),
+    ).toBeVisible()
+    expect(within(confirmation).queryByText('Remove the cancelling invoice in GBMS')).toBeNull()
+    expect(within(confirmation).getByRole('button', { name: 'Keep permit' })).toHaveClass(
+      'cds--btn--tertiary',
+    )
+    expect(within(confirmation).getByRole('button', { name: 'Cancel permit' })).toHaveClass(
+      'cds--btn--danger',
+    )
+    expect(mockedUpdatePermitDetail).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { status: 'COM', description: 'Completed' },
+    { status: 'PPD', description: 'Payment pending' },
+  ])(
+    'warns about the GBMS cancelling invoice before saving a $description permit as Cancelled',
+    async ({ status, description }) => {
+      mockedFetchProvincialPermitDetail.mockResolvedValue({
+        ...permitDetail,
+        permitStatusCode: status,
+        permitStatusDescription: description,
+      })
+      renderPermitDetails()
+
+      const confirmation = await openCancelPermitConfirmation()
+
+      expect(
+        within(confirmation).getByText('Cancelled permits cannot be reopened or edited.'),
+      ).toBeVisible()
+      expect(within(confirmation).getByText('Remove the cancelling invoice in GBMS')).toBeVisible()
+      expect(
+        within(confirmation).getByText(
+          'Cancelling this permit creates a cancelling invoice in GBMS. FIL payments are non-refundable, so the cancelling invoice must be removed in GBMS.',
+        ),
+      ).toBeVisible()
+      expect(mockedUpdatePermitDetail).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each(['Keep permit', 'Close', 'Escape'])(
+    'saves nothing and keeps the entered status after %s on the cancel permit confirmation',
+    async (dismissal) => {
+      configureActivePermit()
+      renderPermitDetails()
+
+      const confirmation = await openCancelPermitConfirmation()
+      if (dismissal === 'Escape') await userEvent.keyboard('{Escape}')
+      else await userEvent.click(within(confirmation).getByRole('button', { name: dismissal }))
+
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog', { name: 'Cancel permit 777?' })).toBeNull(),
+      )
+      expect(mockedUpdatePermitDetail).not.toHaveBeenCalled()
+      expect(screen.getByLabelText('Status')).toHaveValue('CAN')
+      expect(getActiveSectionSaveButton()).toBeEnabled()
+    },
+  )
+
+  it('saves the permit as Cancelled once the cancel permit confirmation is accepted', async () => {
+    configureActivePermit()
+    renderPermitDetails()
+
+    await openCancelPermitConfirmation()
+    await confirmCancelPermit()
+
+    await waitFor(() =>
+      expect(mockedUpdatePermitDetail).toHaveBeenCalledWith(
+        expect.objectContaining({ permitStatus: 'CAN' }),
+      ),
+    )
+    expect(mockedUpdatePermitDetail).toHaveBeenCalledTimes(1)
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Cancel permit 777?' })).toBeNull(),
+    )
+  })
+
+  it('asks before a Fees tab save sends a Cancelled status', async () => {
+    configureActivePermit()
+    renderPermitDetails()
+
+    await userEvent.click(await screen.findByRole('button', { name: /Edit permit(?: details)?/ }))
+    await userEvent.selectOptions(screen.getByLabelText('Status'), 'CAN')
+    await selectPermitDetailTab('Fees')
+    await userEvent.click(getActiveSectionSaveButton())
+
+    expect(await findCancelPermitConfirmation()).toBeVisible()
+    expect(mockedUpdatePermitDetail).not.toHaveBeenCalled()
+  })
+
+  it('does not ask before a save that leaves the status unchanged', async () => {
+    configureActivePermit()
+    renderPermitDetails()
+
+    await userEvent.click(await screen.findByRole('button', { name: /Edit permit(?: details)?/ }))
+    await userEvent.type(screen.getByLabelText('Remarks'), ' updated')
+    await userEvent.click(getActiveSectionSaveButton())
+
+    await waitFor(() =>
+      expect(mockedUpdatePermitDetail).toHaveBeenCalledWith(
+        expect.objectContaining({ permitStatus: 'ACT' }),
+      ),
+    )
+    expect(screen.queryByRole('dialog', { name: 'Cancel permit 777?' })).toBeNull()
+  })
+
+  it('does not ask while the permit fields are invalid', async () => {
+    mockedFetchProvincialPermitDetail.mockResolvedValue({
+      ...permitDetail,
+      permitStatusCode: 'ACT',
+      permitStatusDescription: 'Active',
+      blanketOic: true,
+      oicRequestPieces: 200,
+      oicRequestVolume: 120.5,
+    })
+    renderPermitDetails()
+
+    await userEvent.click(await screen.findByRole('button', { name: /Edit permit(?: details)?/ }))
+    await userEvent.selectOptions(screen.getByLabelText('Status'), 'CAN')
+    await userEvent.clear(screen.getByLabelText('Permit request pieces'))
+    await userEvent.click(getActiveSectionSaveButton())
+
+    expect(
+      (await screen.findAllByText('Permit request pieces is required')).length,
+    ).toBeGreaterThan(0)
+    expect(screen.queryByRole('dialog', { name: 'Cancel permit 777?' })).toBeNull()
+    expect(mockedUpdatePermitDetail).not.toHaveBeenCalled()
+  })
+
   const completedPermitWithoutReceipt = {
     ...permitDetail,
     permitStatusCode: 'COM',
@@ -12603,6 +12757,7 @@ describe('Provincial Permit Detail Action Smoke', () => {
           ),
         )
       }
+      if (targetStatus === 'CAN') await confirmCancelPermit()
 
       await waitFor(() => {
         expect(mockedUpdatePermitDetail).toHaveBeenCalledWith(
@@ -12947,6 +13102,7 @@ describe('Provincial Permit Detail Action Smoke', () => {
         expect.objectContaining({ permitNumber: '777' }),
       )
     })
+    expect(screen.queryByRole('dialog', { name: 'Cancel permit 777?' })).toBeNull()
   })
 
   it('hides permit edit controls without savePermit access', async () => {
