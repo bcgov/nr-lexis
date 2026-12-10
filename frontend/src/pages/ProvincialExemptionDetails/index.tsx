@@ -3631,6 +3631,7 @@ const ProvincialExemptionDetailsPage = () => {
         <ConfirmationModal
           open
           danger
+          className="lexis-confirmation-modal--form"
           title={`Cancel exemption ${currentDetail?.exemptionNumber ?? exemptionNumber ?? ''}?`}
           description="Make sure Cancelled is the status you want."
           cancelLabel="Keep exemption"

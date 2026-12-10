@@ -9276,6 +9276,7 @@ const ProvincialPermitDetailsPage = () => {
         <ConfirmationModal
           open
           danger
+          className="lexis-confirmation-modal--form"
           title={`Cancel permit ${detail?.permitNumber ?? permitNumber ?? ''}?`}
           description="Cancelled permits cannot be reopened or edited."
           cancelLabel="Keep permit"
