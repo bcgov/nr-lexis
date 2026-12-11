@@ -12110,6 +12110,29 @@ describe('Provincial Permit Detail Action Smoke', () => {
     expect(mockedUpdatePermitDetail).not.toHaveBeenCalled()
   })
 
+  it('closes the cancel permit confirmation when the page moves to another permit', async () => {
+    configureActivePermit()
+    const router = createMemoryRouter(
+      [{ path: '/provincial/permit/:permitNumber', element: <ProvincialPermitDetailsPage /> }],
+      { initialEntries: ['/provincial/permit/777'] },
+    )
+    render(<RouterProvider router={router} />)
+    await openCancelPermitConfirmation()
+
+    mockedFetchProvincialPermitDetail.mockResolvedValue({ ...permitDetail, permitNumber: 888 })
+    await act(() => router.navigate('/provincial/permit/888'))
+    await userEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Discard changes?' })).getByRole('button', {
+        name: 'Discard changes',
+      }),
+    )
+
+    expect(await screen.findByRole('heading', { name: /Permit 888/ })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Cancel permit 777?' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Cancel permit 888?' })).not.toBeInTheDocument()
+    expect(mockedUpdatePermitDetail).not.toHaveBeenCalled()
+  })
+
   it.each([
     { status: 'COM', description: 'Completed' },
     { status: 'PPD', description: 'Payment pending' },

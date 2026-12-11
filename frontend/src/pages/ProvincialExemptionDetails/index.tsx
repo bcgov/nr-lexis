@@ -986,6 +986,7 @@ const ProvincialExemptionDetailsPage = () => {
         approvalTargetRef.current = null
         setApprovalConfirmationOpen(false)
         setApprovalConfirmationTarget(null)
+        setCancelExemptionConfirmationOpen(false)
         setPermitCreationConfirmationOpen(false)
         setCreatingPermit(false)
         setPermitCreationDestination(null)

@@ -1663,6 +1663,7 @@ const ProvincialPermitDetailsPage = () => {
     setIsRemovingPermitApplication(null)
     setPermitApplicationPendingRemoval(null)
     setPermitReceiptWarningOpen(false)
+    setCancelPermitConfirmationOpen(false)
     setBoicScalePendingRemoval(null)
     deferredPermitTabLoadsRef.current.clear()
     loadedDeferredPermitTabsRef.current.clear()

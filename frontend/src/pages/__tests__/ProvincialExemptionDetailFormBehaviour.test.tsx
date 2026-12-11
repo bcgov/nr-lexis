@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, Link, RouterProvider } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -586,6 +586,31 @@ describe('Provincial exemption detail form behaviour', () => {
         screen.queryByRole('dialog', { name: 'Cancel exemption BOIC-205?' }),
       ).not.toBeInTheDocument(),
     )
+  })
+
+  it('closes the cancel exemption confirmation when the page moves to another exemption', async () => {
+    const router = renderPage()
+    await openCancelExemptionConfirmation()
+
+    vi.mocked(fetchProvincialExemptionDetail).mockResolvedValue({
+      ...blanketOicExemption,
+      exemptionNumber: 'BOIC-206',
+    })
+    await act(() => router.navigate('/provincial/exemption/BOIC-206'))
+    await userEvent.click(
+      within(await discardDialog()).getByRole('button', { name: 'Discard changes' }),
+    )
+
+    expect(
+      await screen.findByRole('heading', { name: 'Exemption BOIC-206', level: 1 }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('dialog', { name: 'Cancel exemption BOIC-205?' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('dialog', { name: 'Cancel exemption BOIC-206?' }),
+    ).not.toBeInTheDocument()
+    expect(updateExemption).not.toHaveBeenCalled()
   })
 
   it('does not ask while the exemption fields are invalid', async () => {
