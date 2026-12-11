@@ -11,7 +11,13 @@ const permitStatuses = [
   { value: 'CAN', label: 'Cancelled' },
 ]
 
-function PermitStatusFilter({ onChange }: { onChange: (value: string) => void }) {
+function PermitStatusFilter({
+  onChange,
+  options = permitStatuses,
+}: {
+  onChange: (value: string) => void
+  options?: { value: string; label: string }[]
+}) {
   const [permitStatus, setPermitStatus] = useState('')
   return (
     <>
@@ -19,7 +25,7 @@ function PermitStatusFilter({ onChange }: { onChange: (value: string) => void })
         id="permitStatus"
         labelText="Permit status"
         value={permitStatus}
-        options={permitStatuses}
+        options={options}
         placeholder="All"
         allOptionLabel="All"
         onChange={(nextPermitStatus) => {
@@ -378,12 +384,18 @@ describe('SearchableSelect', () => {
   it.each([
     { name: 'the same option', secondPick: 'Active', secondValue: 'ACT' },
     { name: 'a different option', secondPick: 'Cancelled', secondValue: 'CAN' },
+    {
+      name: 'the same option in a list with its own All value',
+      secondPick: 'Active',
+      secondValue: 'ACT',
+      options: [{ value: 'ALL', label: 'All' }, ...permitStatuses],
+    },
   ])(
     'emits $name picked again after the value is reset from outside',
-    async ({ secondPick, secondValue }) => {
+    async ({ secondPick, secondValue, options }) => {
       const user = userEvent.setup()
       const onChange = vi.fn()
-      render(<PermitStatusFilter onChange={onChange} />)
+      render(<PermitStatusFilter onChange={onChange} options={options} />)
       const combobox = screen.getByRole('combobox', { name: 'Permit status' })
 
       await pickPermitStatus(user, 'Active')
@@ -399,6 +411,19 @@ describe('SearchableSelect', () => {
       expect(combobox).toHaveValue(secondPick)
     },
   )
+
+  it('emits nothing when the value is reset from outside', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    render(<PermitStatusFilter onChange={onChange} />)
+
+    await pickPermitStatus(user, 'Active')
+    onChange.mockClear()
+
+    await user.click(screen.getByRole('button', { name: 'Clear all' }))
+    expect(screen.getByRole('combobox', { name: 'Permit status' })).toHaveValue('All')
+    expect(onChange).not.toHaveBeenCalled()
+  })
 
   it('clears a picked option with the clear button and keeps focus in the field', async () => {
     const user = userEvent.setup()
