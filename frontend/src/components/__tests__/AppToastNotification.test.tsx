@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   APP_NOTIFICATION_REGION_ID,
@@ -154,6 +154,37 @@ describe('AppToastNotification', () => {
 
     expect(screen.queryByText('Earlier warning')).not.toBeInTheDocument()
     expect(screen.queryByText('Latest error')).not.toBeInTheDocument()
+  })
+
+  it('stays paused while focus is inside, even after the pointer leaves', () => {
+    vi.useFakeTimers()
+    const onClose = vi.fn()
+
+    render(
+      <AppToastNotification
+        kind="success"
+        title="Saved"
+        subtitle="Changes saved."
+        onCloseButtonClick={onClose}
+      />,
+    )
+    const toast = document.querySelector('.app-notification') as HTMLElement
+    const closeButton = screen.getByRole('button', { name: 'close notification' })
+
+    fireEvent.mouseEnter(toast)
+    fireEvent.focus(closeButton)
+    fireEvent.mouseLeave(toast)
+    act(() => {
+      vi.advanceTimersByTime(60_000)
+    })
+    expect(toast).not.toHaveClass('app-notification--exiting')
+    expect(onClose).not.toHaveBeenCalled()
+
+    fireEvent.blur(closeButton, { relatedTarget: document.body })
+    act(() => {
+      vi.advanceTimersByTime(5700)
+    })
+    expect(toast).toHaveClass('app-notification--exiting')
   })
 
   it('does not auto-dismiss error notifications', () => {

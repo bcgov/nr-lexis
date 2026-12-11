@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type FocusEvent,
   type PropsWithChildren,
 } from 'react'
 import { createPortal } from 'react-dom'
@@ -83,7 +84,10 @@ export function AppToastNotification({
 }: AppToastNotificationProps) {
   const [notificationId] = useState(() => ++nextNotificationId)
   const [notificationRegion] = useState<HTMLElement | null>(() => getNotificationRegion())
-  const [isPaused, setIsPaused] = useState(false)
+  // Hover and focus pause separately, so the pointer leaving can't close a toast that still has focus.
+  const [isHovered, setIsHovered] = useState(false)
+  const [isFocused, setIsFocused] = useState(false)
+  const isPaused = isHovered || isFocused
   const [isExiting, setIsExiting] = useState(false)
   const closeTimeoutRef = useRef<number | null>(null)
   const currentActiveNotificationId = useSyncExternalStore(
@@ -181,27 +185,31 @@ export function AppToastNotification({
 
   const handleMouseEnter = useCallback(() => {
     if (pauseAutoDismissOnInteraction) {
-      setIsPaused(true)
+      setIsHovered(true)
     }
   }, [pauseAutoDismissOnInteraction])
 
   const handleMouseLeave = useCallback(() => {
     if (pauseAutoDismissOnInteraction) {
-      setIsPaused(false)
+      setIsHovered(false)
     }
   }, [pauseAutoDismissOnInteraction])
 
   const handleFocus = useCallback(() => {
     if (pauseAutoDismissOnInteraction) {
-      setIsPaused(true)
+      setIsFocused(true)
     }
   }, [pauseAutoDismissOnInteraction])
 
-  const handleBlur = useCallback(() => {
-    if (pauseAutoDismissOnInteraction) {
-      setIsPaused(false)
-    }
-  }, [pauseAutoDismissOnInteraction])
+  const handleBlur = useCallback(
+    (event: FocusEvent<HTMLDivElement>) => {
+      // Focus moving between controls inside the toast doesn't leave it.
+      if (pauseAutoDismissOnInteraction && !event.currentTarget.contains(event.relatedTarget)) {
+        setIsFocused(false)
+      }
+    },
+    [pauseAutoDismissOnInteraction],
+  )
 
   const notification = (
     <div

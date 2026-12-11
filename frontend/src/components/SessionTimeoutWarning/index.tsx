@@ -130,7 +130,13 @@ const SessionTimeoutWarning = ({
     document.documentElement.getAttribute('data-carbon-theme') === 'g100' ? 'g100' : 'white'
 
   return createPortal(
-    <div className={`lexis-session-timeout-warning__overlay cds--${portalTheme}`}>
+    <div
+      className={`lexis-session-timeout-warning__overlay cds--${portalTheme}`}
+      // A backdrop click would move focus to the page behind; keep it in the dialog.
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) event.preventDefault()
+      }}
+    >
       <div
         ref={dialogRef}
         className="lexis-session-timeout-warning"
