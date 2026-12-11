@@ -185,8 +185,10 @@ Change the **Status** in **Edit permit details**.
   invoices and reopens the permit for changes.
 - A Cancelled or Expired permit can't be set back to Active.
 - Before it saves a permit as Cancelled, LEXIS asks **Cancel permit?**
-  Choose **Keep permit** to go back without saving, or **Cancel permit** to
-  cancel it. For a Complete or Payment pending permit, the window also
+  Choose **Cancel permit** to cancel it. Choose **Keep permit**, or close
+  the window, to go back without saving. **Status** returns to the saved
+  status and your other changes stay. For a Complete or Payment pending
+  permit going outside Canada, which has a GBMS invoice, the window also
   reminds you to remove the cancelling invoice in GBMS.
 - To replace an issued permit, set it back to **Active**, make the
   correction and complete it again. The new invoice replaces the earlier

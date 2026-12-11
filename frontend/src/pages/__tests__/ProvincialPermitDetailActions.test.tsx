@@ -12091,15 +12091,31 @@ describe('Provincial Permit Detail Action Smoke', () => {
     return findCancelPermitConfirmation()
   }
 
-  it('asks before saving an Active permit as Cancelled, without the GBMS warning', async () => {
+  it.each(['CA', 'US'])(
+    'asks before saving an Active permit going to %s as Cancelled, without the GBMS warning',
+    async (destinationCountryCode) => {
+      mockedFetchProvincialPermitDetail.mockResolvedValue({
+        ...permitDetail,
+        permitStatusCode: 'ACT',
+        permitStatusDescription: 'Active',
+        destinationCountryCode,
+      })
+      renderPermitDetails()
+
+      const confirmation = await openCancelPermitConfirmation()
+
+      expect(within(confirmation).queryByText('Remove the cancelling invoice in GBMS')).toBeNull()
+      expect(mockedUpdatePermitDetail).not.toHaveBeenCalled()
+    },
+  )
+
+  it('asks before saving an Active permit as Cancelled with Keep and Cancel permit buttons', async () => {
     configureActivePermit()
     renderPermitDetails()
 
     const confirmation = await openCancelPermitConfirmation()
 
-    expect(
-      within(confirmation).getByText('Cancelled permits cannot be reopened or edited.'),
-    ).toBeVisible()
+    expect(within(confirmation).getByText('Cancelled permits cannot be reopened.')).toBeVisible()
     expect(within(confirmation).queryByText('Remove the cancelling invoice in GBMS')).toBeNull()
     expect(within(confirmation).getByRole('button', { name: 'Keep permit' })).toHaveClass(
       'cds--btn--tertiary',
@@ -12137,20 +12153,19 @@ describe('Provincial Permit Detail Action Smoke', () => {
     { status: 'COM', description: 'Completed' },
     { status: 'PPD', description: 'Payment pending' },
   ])(
-    'warns about the GBMS cancelling invoice before saving a $description permit as Cancelled',
+    'warns about the GBMS cancelling invoice before saving a $description permit going outside Canada as Cancelled',
     async ({ status, description }) => {
       mockedFetchProvincialPermitDetail.mockResolvedValue({
         ...permitDetail,
         permitStatusCode: status,
         permitStatusDescription: description,
+        destinationCountryCode: 'US',
       })
       renderPermitDetails()
 
       const confirmation = await openCancelPermitConfirmation()
 
-      expect(
-        within(confirmation).getByText('Cancelled permits cannot be reopened or edited.'),
-      ).toBeVisible()
+      expect(within(confirmation).getByText('Cancelled permits cannot be reopened.')).toBeVisible()
       expect(within(confirmation).getByText('Remove the cancelling invoice in GBMS')).toBeVisible()
       expect(
         within(confirmation).getByText(
@@ -12161,13 +12176,40 @@ describe('Provincial Permit Detail Action Smoke', () => {
     },
   )
 
+  it.each([
+    { status: 'COM', description: 'Completed' },
+    { status: 'PPD', description: 'Payment pending' },
+  ])(
+    'leaves out the GBMS warning for a $description permit going to Canada',
+    async ({ status, description }) => {
+      mockedFetchProvincialPermitDetail.mockResolvedValue({
+        ...permitDetail,
+        permitStatusCode: status,
+        permitStatusDescription: description,
+        destinationCountryCode: 'CA',
+      })
+      renderPermitDetails()
+
+      const confirmation = await openCancelPermitConfirmation()
+
+      expect(within(confirmation).getByText('Cancelled permits cannot be reopened.')).toBeVisible()
+      expect(within(confirmation).queryByText('Remove the cancelling invoice in GBMS')).toBeNull()
+      expect(mockedUpdatePermitDetail).not.toHaveBeenCalled()
+    },
+  )
+
   it.each(['Keep permit', 'Close', 'Escape'])(
-    'saves nothing and keeps the entered status after %s on the cancel permit confirmation',
+    'saves nothing and puts the saved status back after %s on the cancel permit confirmation',
     async (dismissal) => {
       configureActivePermit()
       renderPermitDetails()
 
-      const confirmation = await openCancelPermitConfirmation()
+      await userEvent.click(await screen.findByRole('button', { name: /Edit permit(?: details)?/ }))
+      await userEvent.clear(screen.getByLabelText('Remarks'))
+      await userEvent.type(screen.getByLabelText('Remarks'), 'test-2026-12-11')
+      await userEvent.selectOptions(screen.getByLabelText('Status'), 'CAN')
+      await userEvent.click(getActiveSectionSaveButton())
+      const confirmation = await findCancelPermitConfirmation()
       if (dismissal === 'Escape') await userEvent.keyboard('{Escape}')
       else await userEvent.click(within(confirmation).getByRole('button', { name: dismissal }))
 
@@ -12175,10 +12217,32 @@ describe('Provincial Permit Detail Action Smoke', () => {
         expect(screen.queryByRole('dialog', { name: 'Cancel permit 777?' })).toBeNull(),
       )
       expect(mockedUpdatePermitDetail).not.toHaveBeenCalled()
-      expect(screen.getByLabelText('Status')).toHaveValue('CAN')
+      expect(screen.getByLabelText('Status')).toHaveValue('ACT')
+      expect(screen.getByLabelText('Remarks')).toHaveValue('test-2026-12-11')
       expect(getActiveSectionSaveButton()).toBeEnabled()
     },
   )
+
+  it('keeps Cancelled in Status when the confirmed cancel save is refused', async () => {
+    configureActivePermit()
+    mockedUpdatePermitDetail.mockResolvedValueOnce({
+      success: false,
+      message: 'The permit could not be updated.',
+      errors: [],
+      warnings: [],
+      source: 'api',
+    })
+    renderPermitDetails()
+
+    await openCancelPermitConfirmation()
+    await confirmCancelPermit()
+
+    await screen.findByText('The permit could not be updated.')
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Cancel permit 777?' })).toBeNull(),
+    )
+    expect(screen.getByLabelText('Status')).toHaveValue('CAN')
+  })
 
   it('saves the permit as Cancelled once the cancel permit confirmation is accepted', async () => {
     configureActivePermit()

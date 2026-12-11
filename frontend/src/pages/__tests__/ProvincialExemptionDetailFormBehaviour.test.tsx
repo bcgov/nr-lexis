@@ -550,11 +550,17 @@ describe('Provincial exemption detail form behaviour', () => {
   })
 
   it.each(['Keep exemption', 'Close', 'Escape'])(
-    'saves nothing and keeps the entered status after %s on the cancel exemption confirmation',
+    'saves nothing and puts the saved status back after %s on the cancel exemption confirmation',
     async (dismissal) => {
       renderPage()
 
-      const confirmation = await openCancelExemptionConfirmation()
+      await userEvent.click(await screen.findByRole('button', { name: 'Edit exemption details' }))
+      await userEvent.type(screen.getByLabelText('Conditions'), ' test-2026-12-11')
+      await selectStatus('Cancelled')
+      await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+      const confirmation = await screen.findByRole('dialog', {
+        name: 'Cancel exemption BOIC-205?',
+      })
       if (dismissal === 'Escape') await userEvent.keyboard('{Escape}')
       else await userEvent.click(within(confirmation).getByRole('button', { name: dismissal }))
 
@@ -564,10 +570,33 @@ describe('Provincial exemption detail form behaviour', () => {
         ).not.toBeInTheDocument(),
       )
       expect(updateExemption).not.toHaveBeenCalled()
-      expect(screen.getByRole('combobox', { name: 'Status' })).toHaveValue('Cancelled')
+      expect(screen.getByRole('combobox', { name: 'Status' })).toHaveValue('New')
+      expect(screen.getByLabelText('Conditions')).toHaveValue('Existing conditions test-2026-12-11')
       expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled()
     },
   )
+
+  it('keeps Cancelled in Status when the confirmed cancel save is refused', async () => {
+    vi.mocked(updateExemption).mockResolvedValue({
+      success: false,
+      message: 'Unable to update exemption.',
+      exemptionNumber: 'BOIC-205',
+      errors: [],
+      warnings: [],
+    })
+    renderPage()
+
+    const confirmation = await openCancelExemptionConfirmation()
+    await userEvent.click(within(confirmation).getByRole('button', { name: 'Cancel exemption' }))
+
+    await waitFor(() => expect(updateExemption).toHaveBeenCalledOnce())
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'Cancel exemption BOIC-205?' }),
+      ).not.toBeInTheDocument(),
+    )
+    expect(screen.getByRole('combobox', { name: 'Status' })).toHaveValue('Cancelled')
+  })
 
   it('saves the exemption as Cancelled once the cancel exemption confirmation is accepted', async () => {
     renderPage()

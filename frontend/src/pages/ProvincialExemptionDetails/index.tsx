@@ -692,6 +692,7 @@ const ProvincialExemptionDetailsPage = () => {
   const editing = editingSection !== null
   const [saving, setSaving] = useState(false)
   const [cancelExemptionConfirmationOpen, setCancelExemptionConfirmationOpen] = useState(false)
+  const cancelExemptionConfirmedRef = useRef(false)
   const [renamedExemptionNumber, setRenamedExemptionNumber] = useState<string | null>(null)
   const [approving, setApproving] = useState(false)
   const [approvalConfirmationOpen, setApprovalConfirmationOpen] = useState(false)
@@ -1728,6 +1729,7 @@ const ProvincialExemptionDetailsPage = () => {
       }
       if (!showFieldErrors(sectionFieldErrors, () => tabsColumnRef.current)) return false
       if (!cancellationConfirmed && savingExemptionAsCancelled) {
+        cancelExemptionConfirmedRef.current = false
         setCancelExemptionConfirmationOpen(true)
         return false
       }
@@ -3638,8 +3640,19 @@ const ProvincialExemptionDetailsPage = () => {
           cancelLabel="Keep exemption"
           confirmLabel="Cancel exemption"
           pendingLabel="Saving…"
-          onClose={() => setCancelExemptionConfirmationOpen(false)}
+          onClose={() => {
+            setCancelExemptionConfirmationOpen(false)
+            // Dismissing without confirming puts Status back to the saved status.
+            if (!cancelExemptionConfirmedRef.current && currentDetail) {
+              setEditForm((current) =>
+                current
+                  ? { ...current, exemptionStatusCode: currentDetail.exemptionStatusCode ?? '' }
+                  : current,
+              )
+            }
+          }}
           onConfirm={async () => {
+            cancelExemptionConfirmedRef.current = true
             await onSaveExemption(true)
           }}
         />

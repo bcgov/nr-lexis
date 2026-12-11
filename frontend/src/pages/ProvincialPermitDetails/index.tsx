@@ -1499,6 +1499,7 @@ const ProvincialPermitDetailsPage = () => {
   const [permitReceiptWarningOpen, setPermitReceiptWarningOpen] = useState(false)
   const paymentPendingSaveSucceededRef = useRef(false)
   const [cancelPermitConfirmationOpen, setCancelPermitConfirmationOpen] = useState(false)
+  const cancelPermitConfirmedRef = useRef(false)
   const [permitReviewRequestOpen, setPermitReviewRequestOpen] = useState(false)
   const [permitReviewRequestSendTo, setPermitReviewRequestSendTo] = useState('')
   const [permitReviewRequestCopyTo, setPermitReviewRequestCopyTo] = useState('')
@@ -2360,6 +2361,8 @@ const ProvincialPermitDetailsPage = () => {
       : ''
   const permitStatusCode = detail?.permitStatusCode?.trim().toUpperCase()
   const invoiceMaterialLocked = permitStatusCode === 'COM' || permitStatusCode === 'PPD'
+  // Only a permit going outside Canada gets a GBMS invoice when it is completed.
+  const savedPermitHasGbmsInvoice = detail?.destinationCountryCode?.trim().toUpperCase() !== 'CA'
   const currentBlanketOicRegionLookup =
     blanketOicRegionLookup?.key === blanketOicRegionLookupKey ? blanketOicRegionLookup : null
   const blanketOicExemptionRegionNumbers = currentBlanketOicRegionLookup?.regionNumbers ?? null
@@ -4880,6 +4883,7 @@ const ProvincialPermitDetailsPage = () => {
         !(permitShippingUnsaved && hasShippingValidationError) &&
         permitClientLookupCanSave
       ) {
+        cancelPermitConfirmedRef.current = false
         setCancelPermitConfirmationOpen(true)
         return false
       }
@@ -9279,16 +9283,25 @@ const ProvincialPermitDetailsPage = () => {
           danger
           className="lexis-confirmation-modal--form"
           title={`Cancel permit ${detail?.permitNumber ?? permitNumber ?? ''}?`}
-          description="Cancelled permits cannot be reopened or edited."
+          description="Cancelled permits cannot be reopened."
           cancelLabel="Keep permit"
           confirmLabel="Cancel permit"
           pendingLabel="Saving…"
-          onClose={() => setCancelPermitConfirmationOpen(false)}
+          onClose={() => {
+            setCancelPermitConfirmationOpen(false)
+            // Dismissing without confirming puts Status back to the saved status.
+            if (!cancelPermitConfirmedRef.current && permitBaselineForm) {
+              setPermitForm((current) =>
+                current ? { ...current, permitStatus: permitBaselineForm.permitStatus } : current,
+              )
+            }
+          }}
           onConfirm={async () => {
+            cancelPermitConfirmedRef.current = true
             await onSavePermit(false, true)
           }}
         >
-          {invoiceMaterialLocked && (
+          {invoiceMaterialLocked && savedPermitHasGbmsInvoice && (
             <AppNotification
               kind="warning"
               title="Remove the cancelling invoice in GBMS"
