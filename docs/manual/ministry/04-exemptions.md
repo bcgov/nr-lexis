@@ -118,8 +118,9 @@ need every region the exemption covers.
   cancelled one. A cancelled Ministerial exemption reopens as **New** or
   **Active**, and a cancelled Order in Council as **Active**. A cancelled
   Blanket OIC can't be reopened. Before it saves an exemption as
-  Cancelled, LEXIS asks **Cancel exemption?** Choose **Keep exemption** to
-  go back without saving.
+  Cancelled, LEXIS asks **Cancel exemption?** Choose **Keep exemption**, or
+  close the window, to go back without saving. **Status** returns to the
+  saved status and your other changes stay.
 - **Exemption type**: a Ministerial exemption can be changed to Order in
   Council. No other change of type is possible.
 - **Expiry date**: while the exemption is **New**, or for a Blanket OIC
