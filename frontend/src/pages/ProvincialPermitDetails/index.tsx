@@ -1498,6 +1498,7 @@ const ProvincialPermitDetailsPage = () => {
   const [isRemovingDocumentId, setIsRemovingDocumentId] = useState<string | null>(null)
   const [permitReceiptWarningOpen, setPermitReceiptWarningOpen] = useState(false)
   const paymentPendingSaveSucceededRef = useRef(false)
+  const [cancelPermitConfirmationOpen, setCancelPermitConfirmationOpen] = useState(false)
   const [permitReviewRequestOpen, setPermitReviewRequestOpen] = useState(false)
   const [permitReviewRequestSendTo, setPermitReviewRequestSendTo] = useState('')
   const [permitReviewRequestCopyTo, setPermitReviewRequestCopyTo] = useState('')
@@ -1662,6 +1663,7 @@ const ProvincialPermitDetailsPage = () => {
     setIsRemovingPermitApplication(null)
     setPermitApplicationPendingRemoval(null)
     setPermitReceiptWarningOpen(false)
+    setCancelPermitConfirmationOpen(false)
     setBoicScalePendingRemoval(null)
     deferredPermitTabLoadsRef.current.clear()
     loadedDeferredPermitTabsRef.current.clear()
@@ -2763,6 +2765,7 @@ const ProvincialPermitDetailsPage = () => {
     feeOverrideContext?.interior === true &&
     permitFormStatus === 'COM' &&
     !permitForm?.permitReceiptNo.trim()
+  const savingPermitAsCancelled = permitFormStatus === 'CAN' && permitStatusCode !== 'CAN'
   const permitInvoicePolicyDirty =
     isEditingPermitForm &&
     !!permitForm &&
@@ -4788,7 +4791,7 @@ const ProvincialPermitDetailsPage = () => {
   ])
 
   const onSavePermit = useCallback(
-    async (receiptWarningConfirmed = false): Promise<boolean> => {
+    async (receiptWarningConfirmed = false, cancellationConfirmed = false): Promise<boolean> => {
       setActionResult(null)
       const resultSubject = permitSaveSubject(permitShippingUnsaved)
       const resultSource = permitSaveResultSource(activePermitTabId)
@@ -4867,6 +4870,17 @@ const ProvincialPermitDetailsPage = () => {
         !(permitShippingUnsaved && hasShippingValidationError)
       ) {
         setPermitReceiptWarningOpen(true)
+        return false
+      }
+      // Cancelling can't be undone, so the user confirms once the fields are valid.
+      if (
+        !cancellationConfirmed &&
+        savingPermitAsCancelled &&
+        !hasPermitValidationError &&
+        !(permitShippingUnsaved && hasShippingValidationError) &&
+        permitClientLookupCanSave
+      ) {
+        setCancelPermitConfirmationOpen(true)
         return false
       }
 
@@ -4965,6 +4979,7 @@ const ProvincialPermitDetailsPage = () => {
       permitForm,
       permitOptionsSaveError,
       interiorCompleteWithoutReceipt,
+      savingPermitAsCancelled,
       permitDetailDirty,
       permitEditSection,
       hasPermitValidationError,
@@ -9257,6 +9272,30 @@ const ProvincialPermitDetailsPage = () => {
               : onSavePermit(true))
           }}
         />
+      )}
+      {cancelPermitConfirmationOpen && (
+        <ConfirmationModal
+          open
+          danger
+          className="lexis-confirmation-modal--form"
+          title={`Cancel permit ${detail?.permitNumber ?? permitNumber ?? ''}?`}
+          description="Cancelled permits cannot be reopened or edited."
+          cancelLabel="Keep permit"
+          confirmLabel="Cancel permit"
+          pendingLabel="Saving…"
+          onClose={() => setCancelPermitConfirmationOpen(false)}
+          onConfirm={async () => {
+            await onSavePermit(false, true)
+          }}
+        >
+          {invoiceMaterialLocked && (
+            <AppNotification
+              kind="warning"
+              title="Remove the cancelling invoice in GBMS"
+              subtitle="Cancelling this permit creates a cancelling invoice in GBMS. FIL payments are non-refundable, so the cancelling invoice must be removed in GBMS."
+            />
+          )}
+        </ConfirmationModal>
       )}
       {permitApplicationPendingRemoval && (
         <ConfirmationModal
