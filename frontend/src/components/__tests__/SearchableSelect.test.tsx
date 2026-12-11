@@ -1,9 +1,49 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import SearchableSelect from '../SearchableSelect'
 
 Element.prototype.scrollIntoView = vi.fn()
+
+const permitStatuses = [
+  { value: 'ACT', label: 'Active' },
+  { value: 'CAN', label: 'Cancelled' },
+]
+
+function PermitStatusFilter({
+  onChange,
+  options = permitStatuses,
+}: {
+  onChange: (value: string) => void
+  options?: { value: string; label: string }[]
+}) {
+  const [permitStatus, setPermitStatus] = useState('')
+  return (
+    <>
+      <SearchableSelect
+        id="permitStatus"
+        labelText="Permit status"
+        value={permitStatus}
+        options={options}
+        placeholder="All"
+        allOptionLabel="All"
+        onChange={(nextPermitStatus) => {
+          onChange(nextPermitStatus)
+          setPermitStatus(nextPermitStatus)
+        }}
+      />
+      <button type="button" onClick={() => setPermitStatus('')}>
+        Clear all
+      </button>
+    </>
+  )
+}
+
+const pickPermitStatus = async (user: ReturnType<typeof userEvent.setup>, label: string) => {
+  await user.click(screen.getByRole('button', { name: 'Open' }))
+  await user.click(within(screen.getByRole('listbox')).getByRole('option', { name: label }))
+}
 
 describe('SearchableSelect', () => {
   it('exposes required status on the combobox', () => {
@@ -339,6 +379,69 @@ describe('SearchableSelect', () => {
     await userEvent.click(within(listbox as HTMLElement).getByRole('option', { name: 'Cancelled' }))
 
     expect(onChange).toHaveBeenLastCalledWith('CAN')
+  })
+
+  it.each([
+    { name: 'the same option', secondPick: 'Active', secondValue: 'ACT' },
+    { name: 'a different option', secondPick: 'Cancelled', secondValue: 'CAN' },
+    {
+      name: 'the same option in a list with its own All value',
+      secondPick: 'Active',
+      secondValue: 'ACT',
+      options: [{ value: 'ALL', label: 'All' }, ...permitStatuses],
+    },
+  ])(
+    'emits $name picked again after the value is reset from outside',
+    async ({ secondPick, secondValue, options }) => {
+      const user = userEvent.setup()
+      const onChange = vi.fn()
+      render(<PermitStatusFilter onChange={onChange} options={options} />)
+      const combobox = screen.getByRole('combobox', { name: 'Permit status' })
+
+      await pickPermitStatus(user, 'Active')
+      expect(onChange).toHaveBeenLastCalledWith('ACT')
+
+      await user.click(screen.getByRole('button', { name: 'Clear all' }))
+      expect(combobox).toHaveValue('All')
+
+      onChange.mockClear()
+      await pickPermitStatus(user, secondPick)
+      expect(onChange).toHaveBeenCalledExactlyOnceWith(secondValue)
+      await user.tab()
+      expect(combobox).toHaveValue(secondPick)
+    },
+  )
+
+  it('emits nothing when the value is reset from outside', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    render(<PermitStatusFilter onChange={onChange} />)
+
+    await pickPermitStatus(user, 'Active')
+    onChange.mockClear()
+
+    await user.click(screen.getByRole('button', { name: 'Clear all' }))
+    expect(screen.getByRole('combobox', { name: 'Permit status' })).toHaveValue('All')
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('clears a picked option with the clear button and keeps focus in the field', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    render(<PermitStatusFilter onChange={onChange} />)
+    const combobox = screen.getByRole('combobox', { name: 'Permit status' })
+
+    await pickPermitStatus(user, 'Cancelled')
+    expect(combobox).toHaveValue('Cancelled')
+
+    await user.click(screen.getByRole('button', { name: 'Clear selected item' }))
+    expect(onChange).toHaveBeenLastCalledWith('')
+    expect(combobox).toHaveValue('')
+    expect(combobox).toHaveFocus()
+
+    await pickPermitStatus(user, 'Cancelled')
+    expect(onChange).toHaveBeenLastCalledWith('CAN')
+    expect(combobox).toHaveValue('Cancelled')
   })
 
   it('emits a custom value when custom entry is enabled', async () => {

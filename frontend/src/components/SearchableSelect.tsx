@@ -1,4 +1,6 @@
 import { ComboBox } from '@carbon/react'
+import type { ComboBoxProps } from '@carbon/react'
+import { useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { fieldErrorText } from '@/utils/field-error'
 import { shouldFilterSearchableDropdownItem } from './dropdown-filtering'
@@ -29,6 +31,8 @@ type SearchableSelectProps = {
   onFocus?: () => void
   onChange: (value: string) => void
 }
+
+type DownshiftActionsRef = NonNullable<ComboBoxProps<SearchableSelectOption>['downshiftActions']>
 
 const itemToString = (item: SearchableSelectOption | string | null | undefined): string =>
   typeof item === 'string' ? item : (item?.label ?? '')
@@ -70,6 +74,21 @@ export default function SearchableSelect({
   const allSelected = !!allOption && (value === '' || value === allOption.value)
   // Clearing a required value only leaves it empty, and a read-only value can't change.
   const hideClear = !clearable || (required && value !== '') || readOnly
+  const downshiftActionsRef: DownshiftActionsRef = useRef(undefined)
+  const valueChosenInThisFieldRef = useRef(value)
+
+  // Downshift keeps its own selection; sync it so re-picking after an outside reset still fires onChange.
+  useEffect(() => {
+    if (value !== valueChosenInThisFieldRef.current) {
+      downshiftActionsRef.current!.selectItem(selectedItem)
+      valueChosenInThisFieldRef.current = value
+    }
+  }, [value]) // eslint-disable-line @eslint-react/exhaustive-deps -- selectedItem is rebuilt every render
+
+  const emitChange = (nextValue: string) => {
+    valueChosenInThisFieldRef.current = nextValue
+    onChange(nextValue)
+  }
 
   return (
     <ComboBox
@@ -83,6 +102,7 @@ export default function SearchableSelect({
       titleText={labelText}
       items={items}
       selectedItem={selectedItem}
+      downshiftActions={downshiftActionsRef}
       itemToString={itemToString}
       shouldFilterItem={({ item, inputValue }) =>
         shouldFilterSearchableDropdownItem({
@@ -106,7 +126,7 @@ export default function SearchableSelect({
       onFocus={() => onFocus?.()}
       onInputChange={(inputValue) => {
         if (allowCustomValue && inputValue !== value) {
-          onChange(inputValue)
+          emitChange(inputValue)
         }
       }}
       onChange={({ selectedItem, inputValue }) => {
@@ -115,7 +135,7 @@ export default function SearchableSelect({
             ? selectedItem
             : (selectedItem?.value ?? (allowCustomValue ? (inputValue ?? '') : ''))
         if (nextValue !== value) {
-          onChange(nextValue)
+          emitChange(nextValue)
         }
       }}
     />
