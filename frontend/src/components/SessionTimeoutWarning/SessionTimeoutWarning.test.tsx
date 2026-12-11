@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, createEvent, fireEvent, render, screen } from '@testing-library/react'
 import { useRef, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -116,6 +116,20 @@ describe('SessionTimeoutWarning', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Log out' }))
     expect(onStayLoggedIn).toHaveBeenCalledTimes(1)
     expect(onLogOut).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps focus in the dialog when the backdrop is clicked', () => {
+    renderWarning()
+
+    const overlay = document.querySelector('.lexis-session-timeout-warning__overlay') as HTMLElement
+    const backdropPress = createEvent.mouseDown(overlay)
+    fireEvent(overlay, backdropPress)
+    expect(backdropPress.defaultPrevented).toBe(true)
+
+    const logOut = screen.getByRole('button', { name: 'Log out' })
+    const buttonPress = createEvent.mouseDown(logOut)
+    fireEvent(logOut, buttonPress)
+    expect(buttonPress.defaultPrevented).toBe(false)
   })
 
   it('applies the active Carbon theme to the portal', () => {
