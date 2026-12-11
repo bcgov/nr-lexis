@@ -318,6 +318,50 @@ describe('Provincial Permit Search Actions', () => {
     })
   })
 
+  it('submits the same permit status picked again after Clear all', async () => {
+    mockedUseAuth.mockReturnValue(createTestAuthContext({ canPerform: () => false }))
+    mockedFetchProvincialPermitOptions.mockResolvedValueOnce({
+      permitStatuses: [
+        { value: 'ACT', label: 'Active' },
+        { value: 'CAN', label: 'Cancelled' },
+      ],
+      regions: [{ value: '11', label: 'Cariboo' }],
+    })
+    renderPage('/provincial/permit?region=11')
+    await screen.findByText('7001')
+    const statusCombobox = await screen.findByRole('combobox', { name: 'Permit status' })
+    await waitFor(() => expect(statusCombobox).toBeEnabled())
+    const pickCancelledAndSearch = async () => {
+      await userEvent.click(statusCombobox)
+      const listbox = document.getElementById(statusCombobox.getAttribute('aria-controls') ?? '')
+      await userEvent.click(
+        within(listbox as HTMLElement).getByRole('option', { name: 'Cancelled' }),
+      )
+      await userEvent.click(screen.getByRole('button', { name: 'Search' }))
+    }
+
+    await pickCancelledAndSearch()
+    await waitFor(() => {
+      expect(mockedSearchProvincialPermits).toHaveBeenLastCalledWith(
+        expect.objectContaining({ filters: expect.objectContaining({ permitStatus: 'CAN' }) }),
+        expect.any(Object),
+      )
+    })
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear all' }))
+    expect(statusCombobox).toHaveValue('All')
+    mockedSearchProvincialPermits.mockClear()
+
+    await pickCancelledAndSearch()
+    await waitFor(() => {
+      expect(mockedSearchProvincialPermits).toHaveBeenCalledWith(
+        expect.objectContaining({ filters: expect.objectContaining({ permitStatus: 'CAN' }) }),
+        expect.any(Object),
+      )
+    })
+    expect(statusCombobox).toHaveValue('Cancelled')
+  })
+
   it('ignores an invoice number in the page URL and clears a submitted search without another request', async () => {
     mockedUseAuth.mockReturnValue(createTestAuthContext({ canPerform: () => false }))
 
