@@ -53,7 +53,7 @@
       exporter into the core jar, so no jasperreports-jdt / jasperreports-pdf
       sub-artifacts are needed (those are 7.x split artifacts).
     -->
-    <jasperreports.version>6.21.5</jasperreports.version>
+    <jasperreports.version>7.0.7</jasperreports.version>
   </properties>
 
   <dependencies>
