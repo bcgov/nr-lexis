@@ -52,7 +52,13 @@ const listen = async (server) => {
 try {
   console.log(execFileSync(caddy, ['version'], { encoding: 'utf8' }).trim())
   const modules = execFileSync(caddy, ['list-modules', '--versions'], { encoding: 'utf8' })
-  assert.match(modules, /http\.handlers\.waf v2\.6\.2/)
+  assert.match(modules, /http\.handlers\.waf v2\.7\.1/)
+  const buildInformation = execFileSync(caddy, ['build-info'], { encoding: 'utf8' })
+  assert.match(
+    buildInformation,
+    /^dep\s+github\.com\/corazawaf\/coraza\/v3\s+v3\.9\.0(?:\s|$)/m,
+    'Caddy must include the pinned Coraza core version',
+  )
   const backendPort = await listen(backend)
   const reserved = [createServer(), createServer(), createServer()]
   const [appPort, healthPort, adminPort] = await Promise.all(reserved.map(listen))
@@ -139,7 +145,7 @@ SecRule REQUEST_URI "@beginsWith /waf-critical-probe" "id:990001,phase:1,deny,st
   assert.match(asset.headers.get('cache-control'), /immutable/)
   const missingAsset = await check('/assets/missing.js', 404)
   assert.equal(missingAsset.headers.get('cache-control'), 'no-store')
-  for (const path of ['/.git/', '/.ssh/', '/backup/', '/config/', '/logs/', '/tmp/']) {
+  for (const path of ['/.git/', '/%2egit/config', '/.ssh/', '/backup/', '/config/', '/logs/', '/tmp/']) {
     await check(path, 403)
   }
   for (const status of [200, 401, 403, 422, 500]) {
@@ -152,6 +158,17 @@ SecRule REQUEST_URI "@beginsWith /waf-critical-probe" "id:990001,phase:1,deny,st
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ contentHtml: '<p>Timber permit notice</p>', volume: 123.45 }),
   })
+  // The core update changes multipart parsing; ordinary uploads must still reach the API.
+  for (const [fileName, contentType, content] of [
+    ['scale.xml', 'application/xml', '<submission><volume>123.45</volume></submission>'],
+    ['scale.xml.zip', 'application/zip', Buffer.from('UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==', 'base64')],
+    ['permit.pdf', 'application/pdf', '%PDF-1.4\nsynthetic document fixture\n%%EOF'],
+  ]) {
+    const multipartBody = new FormData()
+    multipartBody.set('description', "O'Connor Forestry -- supporting document")
+    multipartBody.set('file', new Blob([content], { type: contentType }), fileName)
+    await check('/api/fixture', 200, { method: 'POST', body: multipartBody })
+  }
   // Free text in form bodies may read like SQL.
   for (const remarkBody of [
     'Rejected -- missing summary of scale',
