@@ -26,7 +26,9 @@ const credentialMarkers = {
   location: 'wava-redirect-code-marker',
 }
 const backend = createServer((request, response) => {
-  requests.push({ url: request.url, headers: request.headers })
+  const bodyChunks = []
+  request.on('data', (chunk) => bodyChunks.push(chunk))
+  requests.push({ url: request.url, headers: request.headers, bodyChunks })
   if (request.url.startsWith('/api/disconnect')) {
     request.socket.destroy()
     return
@@ -40,7 +42,7 @@ const backend = createServer((request, response) => {
     'Set-Cookie': `SYNTHETIC=${credentialMarkers.setCookie}; HttpOnly; SameSite=Lax`,
     Location: `/login?code=${credentialMarkers.location}`,
   })
-  response.end('%PDF-1.4\nsynthetic report fixture\n%%EOF')
+  request.on('end', () => response.end('%PDF-1.4\nsynthetic report fixture\n%%EOF'))
 })
 
 const listen = async (server) => {
@@ -158,7 +160,7 @@ SecRule REQUEST_URI "@beginsWith /waf-critical-probe" "id:990001,phase:1,deny,st
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ contentHtml: '<p>Timber permit notice</p>', volume: 123.45 }),
   })
-  // The core update changes multipart parsing; ordinary uploads must still reach the API.
+  // The core update changes multipart parsing; ordinary uploads must reach the API unchanged.
   for (const [fileName, contentType, content] of [
     ['scale.xml', 'application/xml', '<submission><volume>123.45</volume></submission>'],
     ['scale.xml.zip', 'application/zip', Buffer.from('UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==', 'base64')],
@@ -167,7 +169,20 @@ SecRule REQUEST_URI "@beginsWith /waf-critical-probe" "id:990001,phase:1,deny,st
     const multipartBody = new FormData()
     multipartBody.set('description', "O'Connor Forestry -- supporting document")
     multipartBody.set('file', new Blob([content], { type: contentType }), fileName)
-    await check('/api/fixture', 200, { method: 'POST', body: multipartBody })
+    const encodedUpload = new Response(multipartBody)
+    const uploadContentType = encodedUpload.headers.get('content-type')
+    const uploadBytes = Buffer.from(await encodedUpload.arrayBuffer())
+    await check('/api/fixture', 200, {
+      method: 'POST',
+      headers: { 'Content-Type': uploadContentType },
+      body: uploadBytes,
+    })
+    const receivedUpload = requests.at(-1)
+    assert.equal(receivedUpload.headers['content-type'], uploadContentType, fileName)
+    assert.ok(
+      Buffer.concat(receivedUpload.bodyChunks).equals(uploadBytes),
+      `${fileName} must reach the API unchanged`,
+    )
   }
   // Free text in form bodies may read like SQL.
   for (const remarkBody of [
