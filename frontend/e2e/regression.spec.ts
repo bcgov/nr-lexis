@@ -28,7 +28,7 @@ import {
 import { E2E_TIMEOUT_MS } from './playwright-config'
 import { E2E_BASE_URL } from './utils'
 import { redirectExternalLogoutToLoginShell } from './utils/logout'
-import { gotoWithRecovery } from './utils/navigation'
+import { FRONTEND_RECOVERY_TIMEOUT_MS, gotoWithRecovery } from './utils/navigation'
 import {
   regressionSubmissionFile,
   regressionSubmissionVariants,
@@ -1895,24 +1895,35 @@ test.describe('TEST IDIR admin regression', () => {
 
   test('opens a search without a query with filters only and keeps applied searches in history', async () => {
     const page = await authenticatedIdirPage()
+    const noResults = page.getByText('No results found', { exact: true })
 
     await expectAccessiblePage(
       page,
       `/provincial/application?applicationNumber=${missingApplicationNumber}`,
       /^Application search$/,
     )
-    await expect(page.getByText('No results found', { exact: true })).toBeVisible()
+    await expect(noResults).toBeVisible()
 
     await expectAccessiblePage(page, '/provincial/application', /^Application search$/)
     await expect.poll(() => new URL(page.url()).search).toBe('')
     await expect(page.getByRole('button', { name: 'Search' })).toBeVisible()
-    await expect(page.getByText('No results found', { exact: true })).toHaveCount(0)
+    await expect(noResults).toHaveCount(0)
 
-    await page.goBack()
-    await expect
-      .poll(() => new URL(page.url()).searchParams.get('applicationNumber'))
-      .toBe(missingApplicationNumber)
-    await expect(page.getByText('No results found', { exact: true })).toBeVisible()
+    // Back reloads the page from TEST, so recover a dropped connection like any other navigation.
+    const backNavigation = page.waitForRequest(
+      (request) => request.isNavigationRequest() && request.frame() === page.mainFrame(),
+      { timeout: 5_000 },
+    )
+    await page.evaluate(() => window.history.back())
+    const searchUrl = (await backNavigation).url()
+    expect(new URL(searchUrl).searchParams.get('applicationNumber')).toBe(missingApplicationNumber)
+    try {
+      await expect(noResults).toBeVisible({ timeout: 15_000 })
+    } catch {
+      await expect(() => gotoWithRecovery(page, searchUrl, { ready: noResults })).toPass({
+        timeout: FRONTEND_RECOVERY_TIMEOUT_MS,
+      })
+    }
   })
 
   test('supports collapsible sidebar groups and collapsed group-rail navigation', async () => {
