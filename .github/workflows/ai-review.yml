@@ -23,7 +23,7 @@ jobs:
       group: ai-review-${{ github.event.issue.number }}
       cancel-in-progress: false
     steps:
-      - uses: alexmcdermid/ai-review@80f7f5c0dec36e30b8749dbaa27b41a6d78c880b # main
+      - uses: alexmcdermid/ai-review@79897f8e705b0ceefb51b64999376d1fe1e14326 # main
         with:
           anthropic-api-key: ${{ secrets.ANTHROPIC_REVIEWER_API_KEY }}
           openai-api-key: ${{ secrets.OPENAI_API_REVIEWER_KEY }}
