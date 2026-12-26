@@ -31,13 +31,13 @@
     "manual:check": "node scripts/build-manual-pdf.mjs --check"
   },
   "dependencies": {
-    "@carbon/ibm-products": "2.90.0",
+    "@carbon/ibm-products": "2.105.0",
     "@carbon/icons-react": "^11.64.0",
     "@carbon/pictograms-react": "^11.109.0",
     "@carbon/react": "^1.88.0",
-    "@tiptap/extension-link": "3.30.5",
-    "@tiptap/react": "3.30.5",
-    "@tiptap/starter-kit": "3.30.5",
+    "@tiptap/extension-link": "3.35.3",
+    "@tiptap/react": "3.35.3",
+    "@tiptap/starter-kit": "3.35.3",
     "@types/node": "^24.0.0",
     "@vitejs/plugin-react": "^6.0.0",
     "axios": "^1.20.0",
