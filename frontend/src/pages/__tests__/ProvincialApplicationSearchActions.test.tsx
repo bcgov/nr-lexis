@@ -1084,7 +1084,7 @@ describe('Provincial Application Search Actions', () => {
     await screen.findByText('Exemption not created')
     const alert = exemptionError()
     expect(alert).toHaveTextContent(
-      'The selected applications must have the same owner and agent. Change your selection and try again.',
+      'The selected applications must have the same owner, owner client location and agent. Change your selection and try again.',
     )
     expect(screen.queryByText('Validation failed')).not.toBeInTheDocument()
     // The error sits above the results, outside the filters.
@@ -1125,7 +1125,7 @@ describe('Provincial Application Search Actions', () => {
       serverMessage:
         'Application 321 cannot be added to this exemption because its owner or agent client details do not match the other applications.',
       expected:
-        'The selected applications must have the same owner and agent. Change your selection and try again.',
+        'The selected applications must have the same owner, owner client location and agent. Change your selection and try again.',
       refreshes: false,
     },
     {

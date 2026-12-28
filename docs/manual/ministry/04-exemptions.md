@@ -60,10 +60,11 @@ stay at the end.
 
 1. **Provincial › Application search**. Search for the approved
    applications.
-2. Tick the applications to include. They must have the same owner and
-   agent. A row that can't be ticked explains why when you point at it: the
-   application must be approved, have no exemption and no valid offer, and
-   its list date must have passed unless it is standing timber.
+2. Tick the applications to include. They must have the same owner, owner
+   client location and agent. A row that can't be ticked explains why when
+   you point at it: the application must be approved, have no exemption and
+   no valid offer, and its list date must have passed unless it is standing
+   timber.
 3. Select **Create exemption** in the bar above the results, then confirm
    with **Create exemption**.
 
