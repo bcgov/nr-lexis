@@ -111,7 +111,7 @@ type ExemptionStatus = {
 
 const EXEMPTION_PERMISSION_MESSAGE = "You don't have permission to create this exemption."
 const EXEMPTION_DIFFERENT_CLIENTS_MESSAGE =
-  'The selected applications must have the same owner and agent. Change your selection and try again.'
+  'The selected applications must have the same owner, owner client location and agent. Change your selection and try again.'
 const EXEMPTION_CREATE_FAILED_MESSAGE =
   'The exemption could not be created. Please try again. If the problem persists, contact support.'
 
